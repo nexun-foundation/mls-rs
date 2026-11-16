@@ -1113,7 +1113,6 @@ async fn test_app_ephemeral_proposals(
     .await;
 
     let committer = (0..groups.len()).sample(&mut rand::rng(), 1)[0];
-
     // several AppEphemeral proposals for the same component must all be kept, in Commit order
     let commit = groups[committer]
         .commit_builder()

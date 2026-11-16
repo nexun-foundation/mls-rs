@@ -54,7 +54,7 @@ impl X509Validator {
                 // Verify the self-signture. Time is validated when CAs are used
                 let cert = Certificate::from_der(&cert_data)?;
                 verify_cert(&cert, &cert, None)?;
-                let subject = cert.tbs_certificate.subject.to_der()?;
+                let subject = cert.tbs_certificate().subject().to_der()?;
                 Ok((subject, cert_data))
             })
             .collect::<Result<_, X509Error>>()?;
@@ -103,7 +103,7 @@ impl X509Validator {
         {
             let maybe_ca = self
                 .root_ca_list
-                .get(&cert1.tbs_certificate.issuer.to_der()?);
+                .get(&cert1.tbs_certificate().issuer().to_der()?);
 
             let verifier = maybe_ca
                 .map(|ca| {
@@ -127,7 +127,7 @@ impl X509Validator {
                 let leaf_cert = chain.first().ok_or(X509Error::EmptyCertificateChain)?;
 
                 let pub_key =
-                    pub_key_from_spki(&leaf_cert.tbs_certificate.subject_public_key_info)?;
+                    pub_key_from_spki(leaf_cert.tbs_certificate().subject_public_key_info())?;
 
                 let pub_signing_key = pub_key_to_uncompressed(&pub_key).map(Into::into)?;
 
@@ -140,7 +140,7 @@ impl X509Validator {
 }
 
 fn verify_time(cert: &Certificate, timestamp: MlsTime) -> Result<(), X509Error> {
-    let validity = cert.tbs_certificate.validity;
+    let validity = cert.tbs_certificate().validity();
     let not_before = MlsTime::from(validity.not_before.to_unix_duration());
     let not_after = MlsTime::from(validity.not_after.to_unix_duration());
 
@@ -162,18 +162,22 @@ fn verify_cert(
 ) -> Result<(), X509Error> {
     // Re-encode the verified TBS struct to get the signed bytes
     let mut tbs = Vec::new();
-    verified.tbs_certificate.encode_to_vec(&mut tbs)?;
+    verified.tbs_certificate().encode_to_vec(&mut tbs)?;
 
     // Create a signer for the verifier
-    let signer =
-        signer_from_algorithm(&verifier.tbs_certificate.subject_public_key_info.algorithm)?;
+    let signer = signer_from_algorithm(
+        &verifier
+            .tbs_certificate()
+            .subject_public_key_info()
+            .algorithm,
+    )?;
 
-    let pub_key = pub_key_from_spki(&verifier.tbs_certificate.subject_public_key_info)?;
+    let pub_key = pub_key_from_spki(verifier.tbs_certificate().subject_public_key_info())?;
 
     // Verify the signature
     signer.verify(
         &pub_key_to_uncompressed(&pub_key).map(Into::into)?,
-        verified.signature.raw_bytes(),
+        verified.signature().raw_bytes(),
         &tbs,
     )?;
 
@@ -197,7 +201,7 @@ fn validate_self_signed(
 
     verify_cert(&cert, &cert, timestamp)?;
 
-    let pub_key = pub_key_from_spki(&cert.tbs_certificate.subject_public_key_info)?;
+    let pub_key = pub_key_from_spki(cert.tbs_certificate().subject_public_key_info())?;
 
     let pub_signing_key = pub_key_to_uncompressed(&pub_key).map(Into::into)?;
 
@@ -233,7 +237,7 @@ mod tests {
     use mls_rs_identity_x509::{CertificateChain, DerCertificate, X509CredentialValidator};
     use spki::{
         der::{
-            asn1::{BitString, OctetString},
+            asn1::{Any, BitString, OctetString},
             oid::AssociatedOid,
             Decode, Encode,
         },
@@ -243,7 +247,7 @@ mod tests {
         pkix::{BasicConstraints, KeyUsage, KeyUsages},
         Extension,
     };
-    use x509_cert::{name::Name, serial_number::SerialNumber, time::Validity, TbsCertificate};
+    use x509_cert::{name::Name, serial_number::SerialNumber, time::Validity};
     use x509_cert::{Certificate, Version};
 
     use crate::{
@@ -266,6 +270,35 @@ mod tests {
     };
 
     use super::X509Validator;
+
+    /// Test doubles mirroring the DER wire format of `TbsCertificate` and `Certificate`,
+    /// whose fields became private in x509-cert 0.3. Used to assemble certificates by
+    /// encoding the double and re-decoding it as the real type.
+    #[derive(x509_cert::der::Sequence)]
+    struct TbsCertificateLite {
+        #[asn1(context_specific = "0", default = "Default::default")]
+        version: Version,
+        serial_number: SerialNumber,
+        signature: AlgorithmIdentifier<x509_cert::der::Any>,
+        issuer: Name,
+        validity: Validity,
+        subject: Name,
+        subject_public_key_info:
+            SubjectPublicKeyInfo<AlgorithmIdentifier<x509_cert::der::Any>, BitString>,
+        #[asn1(context_specific = "1", tag_mode = "IMPLICIT", optional = "true")]
+        issuer_unique_id: Option<BitString>,
+        #[asn1(context_specific = "2", tag_mode = "IMPLICIT", optional = "true")]
+        subject_unique_id: Option<BitString>,
+        #[asn1(context_specific = "3", tag_mode = "EXPLICIT", optional = "true")]
+        extensions: Option<Vec<Extension>>,
+    }
+
+    #[derive(x509_cert::der::Sequence)]
+    struct CertificateLite {
+        tbs_certificate: Any,
+        signature_algorithm: AlgorithmIdentifier<x509_cert::der::Any>,
+        signature: BitString,
+    }
 
     #[test]
     #[ignore] // cert expired
@@ -509,7 +542,7 @@ mod tests {
             let der_pub = pub_key_to_spki(&ec_pub).unwrap();
             let spki = SubjectPublicKeyInfo::from_der(&der_pub).unwrap();
 
-            let tbs = TbsCertificate {
+            let tbs = TbsCertificateLite {
                 version: Version::V3,
                 serial_number: SerialNumber::from(serial),
                 signature: ctx.algorithm.clone(),
@@ -524,13 +557,16 @@ mod tests {
 
             let tbs_der = tbs.to_der().unwrap();
             let signature_bytes = ctx.signer.sign(issuer_secret, &tbs_der).unwrap();
-            let signature = BitString::from_bytes(&signature_bytes).unwrap();
 
-            Certificate {
-                tbs_certificate: tbs,
+            let cert_der = CertificateLite {
+                tbs_certificate: Any::from_der(&tbs_der).unwrap(),
                 signature_algorithm: ctx.algorithm.clone(),
-                signature,
+                signature: BitString::from_bytes(&signature_bytes).unwrap(),
             }
+            .to_der()
+            .unwrap();
+
+            Certificate::from_der(&cert_der).unwrap()
         }
 
         let ctx = SignerContext {
@@ -654,7 +690,7 @@ mod tests {
             let der_pub = pub_key_to_spki(&ec_pub).unwrap();
             let spki = SubjectPublicKeyInfo::from_der(&der_pub).unwrap();
 
-            let tbs = TbsCertificate {
+            let tbs = TbsCertificateLite {
                 version: Version::V3,
                 serial_number: SerialNumber::from(serial),
                 signature: ctx.algorithm.clone(),
@@ -669,13 +705,16 @@ mod tests {
 
             let tbs_der = tbs.to_der().unwrap();
             let signature_bytes = ctx.signer.sign(issuer_secret, &tbs_der).unwrap();
-            let signature = BitString::from_bytes(&signature_bytes).unwrap();
 
-            Certificate {
-                tbs_certificate: tbs,
+            let cert_der = CertificateLite {
+                tbs_certificate: Any::from_der(&tbs_der).unwrap(),
                 signature_algorithm: ctx.algorithm.clone(),
-                signature,
+                signature: BitString::from_bytes(&signature_bytes).unwrap(),
             }
+            .to_der()
+            .unwrap();
+
+            Certificate::from_der(&cert_der).unwrap()
         }
 
         let ctx = SignerContext {
@@ -787,7 +826,7 @@ mod tests {
             let der_pub = pub_key_to_spki(&ec_pub).unwrap();
             let spki = SubjectPublicKeyInfo::from_der(&der_pub).unwrap();
 
-            let tbs = TbsCertificate {
+            let tbs = TbsCertificateLite {
                 version: Version::V3,
                 serial_number: SerialNumber::from(serial),
                 signature: ctx.algorithm.clone(),
@@ -802,13 +841,16 @@ mod tests {
 
             let tbs_der = tbs.to_der().unwrap();
             let signature_bytes = ctx.signer.sign(issuer_secret, &tbs_der).unwrap();
-            let signature = BitString::from_bytes(&signature_bytes).unwrap();
 
-            Certificate {
-                tbs_certificate: tbs,
+            let cert_der = CertificateLite {
+                tbs_certificate: Any::from_der(&tbs_der).unwrap(),
                 signature_algorithm: ctx.algorithm.clone(),
-                signature,
+                signature: BitString::from_bytes(&signature_bytes).unwrap(),
             }
+            .to_der()
+            .unwrap();
+
+            Certificate::from_der(&cert_der).unwrap()
         }
 
         fn basic_constraints_with_path_len(path_len_constraint: Option<u8>) -> Extension {
@@ -951,10 +993,13 @@ mod tests {
         assert_eq!(chain.len(), 2, "expected [leaf, root]");
 
         let leaf = Certificate::from_der(chain.leaf().unwrap()).unwrap();
-        assert!(
-            leaf.tbs_certificate.extensions.is_none()
-                || leaf.tbs_certificate.extensions.as_ref().unwrap().is_empty(),
-        );
+        let num_extensions = leaf
+            .tbs_certificate()
+            .extensions()
+            .into_iter()
+            .flatten()
+            .count();
+        assert_eq!(num_extensions, 0, "expected no extensions");
 
         let validator = X509Validator::new(vec![root]).unwrap();
 
@@ -1019,7 +1064,7 @@ mod tests {
         let der_pub = pub_key_to_spki(&ec_pub).unwrap();
         let spki = SubjectPublicKeyInfo::from_der(&der_pub).unwrap();
 
-        let tbs = TbsCertificate {
+        let tbs_der = TbsCertificateLite {
             version: Version::V3,
             serial_number: SerialNumber::from(1u64),
             signature: algorithm.clone(),
@@ -1030,19 +1075,20 @@ mod tests {
             issuer_unique_id: None,
             subject_unique_id: None,
             extensions: None,
-        };
-
-        let tbs_der = tbs.to_der().unwrap();
+        }
+        .to_der()
+        .unwrap();
         let signature_bytes = signer.sign(&secret, &tbs_der).unwrap();
-        let signature = BitString::from_bytes(&signature_bytes).unwrap();
 
-        let cert = Certificate {
-            tbs_certificate: tbs,
+        let cert_der = CertificateLite {
+            tbs_certificate: Any::from_der(&tbs_der).unwrap(),
             signature_algorithm: algorithm,
-            signature,
-        };
+            signature: BitString::from_bytes(&signature_bytes).unwrap(),
+        }
+        .to_der()
+        .unwrap();
 
-        let chain: CertificateChain = vec![DerCertificate::from(cert.to_der().unwrap())].into();
+        let chain: CertificateChain = vec![DerCertificate::from(cert_der)].into();
 
         let mut validator = X509Validator::new(vec![]).unwrap();
         validator.allow_self_signed(true);
@@ -1056,8 +1102,8 @@ mod tests {
 
         let expected = Certificate::from_der(chain.leaf().unwrap())
             .unwrap()
-            .tbs_certificate
-            .subject_public_key_info
+            .tbs_certificate()
+            .subject_public_key_info()
             .subject_public_key
             .raw_bytes()
             .to_vec()
