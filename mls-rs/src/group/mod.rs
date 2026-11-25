@@ -35,9 +35,7 @@ use crate::tree_kem::{math as tree_math, ValidatedUpdatePath};
 use crate::tree_kem::{TreeKemPrivate, TreeKemPublic};
 use crate::{CipherSuiteProvider, CryptoProvider};
 #[cfg(feature = "application_data")]
-pub use application_data::{
-    ApplicationDataDictionary, ComponentData, ComponentId, APPLICATION_DATA,
-};
+pub use application_data::{ApplicationDataDictionary, ComponentId, APPLICATION_DATA};
 pub use state::GroupState;
 
 #[cfg(feature = "by_ref_proposal")]
