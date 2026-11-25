@@ -1167,7 +1167,8 @@ async fn test_application_data_update_proposals(
     participants: usize,
     encrypt_controls: bool,
 ) {
-    use mls_rs::group::{proposal::AppDataUpdateOperation, ComponentData};
+    use mls_rs::group::proposal::AppDataUpdateOperation;
+    use std::collections::BTreeMap;
 
     let commit_options = CommitOptions::new()
         .with_ratchet_tree_extension(false)
@@ -1211,16 +1212,10 @@ async fn test_application_data_update_proposals(
     assert_eq!(
         app_data,
         ApplicationDataDictionary {
-            component_data: vec![
-                ComponentData {
-                    component_id: 10,
-                    data: b"\x0A\x00hello".to_vec()
-                },
-                ComponentData {
-                    component_id: 12,
-                    data: b"\x0C\x00hi".to_vec()
-                }
-            ]
+            component_data: BTreeMap::from([
+                (10, b"\x0A\x00hello".to_vec()),
+                (12, b"\x0C\x00hi".to_vec()),
+            ])
         }
     );
 
@@ -1244,10 +1239,7 @@ async fn test_application_data_update_proposals(
     assert_eq!(
         app_data,
         ApplicationDataDictionary {
-            component_data: vec![ComponentData {
-                component_id: 10,
-                data: b"\x0A\x00hello\x00world".to_vec()
-            }]
+            component_data: BTreeMap::from([(10, b"\x0A\x00hello\x00world".to_vec())])
         }
     );
 }
@@ -1349,7 +1341,8 @@ async fn test_application_data_update_external_proposals(
     participants: usize,
     encrypt_controls: bool,
 ) {
-    use mls_rs::group::{proposal::AppDataUpdateOperation, ComponentData};
+    use mls_rs::group::proposal::AppDataUpdateOperation;
+    use std::collections::BTreeMap;
 
     let commit_options = CommitOptions::new()
         .with_ratchet_tree_extension(false)
@@ -1423,10 +1416,7 @@ async fn test_application_data_update_external_proposals(
     assert_eq!(
         app_data,
         ApplicationDataDictionary {
-            component_data: vec![ComponentData {
-                component_id: 10,
-                data: b"\x0A\x00hello".to_vec()
-            }]
+            component_data: BTreeMap::from([(10, b"\x0A\x00hello".to_vec())])
         }
     );
 

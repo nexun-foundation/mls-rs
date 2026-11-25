@@ -38,7 +38,7 @@ use crate::group::SelfRemoveProposal;
 
 #[cfg(feature = "application_data")]
 use crate::group::application_data::{
-    application_data_from_extensions, ApplicationDataDictionary, ComponentData, APPLICATION_DATA,
+    application_data_from_extensions, ApplicationDataDictionary, APPLICATION_DATA,
 };
 
 use alloc::vec::Vec;
@@ -338,49 +338,28 @@ where
         for proposal in applied_proposals.app_data_update_proposals() {
             match &proposal.proposal.op {
                 crate::group::proposal::AppDataUpdateOperation::Remove => {
-                    application_data.component_data.retain(|component| {
-                        component.component_id != proposal.proposal.component_id
-                    });
+                    application_data
+                        .component_data
+                        .remove(&proposal.proposal.component_id);
                 }
                 crate::group::proposal::AppDataUpdateOperation::Update(update) => {
-                    let component_data = application_data
-                        .component_data
-                        .iter_mut()
-                        .find(|component| component.component_id == proposal.proposal.component_id)
-                        .map(|component| &mut component.data);
                     let updated = self
                         .user_rules
                         .update_components(
                             proposal.proposal.component_id,
-                            component_data.as_ref().map(|v| v.as_slice()),
+                            application_data
+                                .component_data
+                                .get(&proposal.proposal.component_id)
+                                .map(Vec::as_slice),
                             update,
                             &self.original_tree.roster(),
                         )
                         .await
                         .map_err(|e| MlsError::MlsRulesError(e.into_any_error()))?;
 
-                    match component_data {
-                        Some(data) => *data = updated,
-                        None => {
-                            let new_component = ComponentData {
-                                component_id: proposal.proposal.component_id,
-                                data: updated,
-                            };
-
-                            // ensure components are sorted by component id
-                            match application_data
-                                .component_data
-                                .iter()
-                                .position(|component| {
-                                    component.component_id > proposal.proposal.component_id
-                                }) {
-                                Some(index) => {
-                                    application_data.component_data.insert(index, new_component)
-                                }
-                                None => application_data.component_data.push(new_component),
-                            }
-                        }
-                    }
+                    application_data
+                        .component_data
+                        .insert(proposal.proposal.component_id, updated);
                 }
                 // already filtered out
                 crate::group::proposal::AppDataUpdateOperation::Invalid => {}
@@ -691,8 +670,7 @@ where
                 // the remove operation must refer to existing state
                 && application_data
                     .component_data
-                    .iter()
-                    .any(|component| component.component_id == proposal.component_id)
+                    .contains_key(&proposal.component_id)
                 // there cannot be multiple remove operations for the same component
                 && !removed.contains(&p.proposal.component_id)
                 // there cannot be update and remove operations for the same component
