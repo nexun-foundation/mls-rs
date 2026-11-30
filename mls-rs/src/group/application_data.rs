@@ -14,16 +14,15 @@ pub const APPLICATION_DATA: ExtensionType = ExtensionType::new(0x0006);
 /// Application data allows applications to manage their data without registering a custom extension, by
 /// storing it in components.
 ///
-/// It may appear in the following places:
-/// * GC: GroupContext objects
+/// It may appear in the following places (draft-ietf-mls-extensions-11, Section 7.1.1):
+/// * KP: KeyPackage objects
 /// * LN: LeafNode objects
+/// * GC: GroupContext objects
 /// * GI: GroupInfo objects
-/// * AD: SafeAAD objects
-/// * AE: AppEphemeral proposals
 pub struct ApplicationDataDictionary {
     /// Component data indexed by component id. Components are sorted by component id.
     ///
-    /// Each component specifies an update structure used in `ApplicationDataUpdateProposal`
+    /// Each component specifies an update structure used in `AppDataUpdateProposal`
     pub component_data: BTreeMap<ComponentId, Vec<u8>>,
 }
 

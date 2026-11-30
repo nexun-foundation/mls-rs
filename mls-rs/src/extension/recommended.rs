@@ -17,6 +17,10 @@ use mls_rs_core::extension::{ExtensionType, MlsCodecExtension};
 /// The extension allows clients that pre-publish key packages to
 /// signal to the Delivery Service which key packages are meant to be
 /// used as last resort key packages.
+///
+/// This is the extension of draft-ietf-mls-extensions-04. Since draft-10, last resort key packages
+/// are marked with the `last_resort_key_package` component (0x0004) of the `app_data_dictionary`
+/// extension instead.
 #[cfg(feature = "last_resort_key_package_ext")]
 #[derive(Debug, Clone, PartialEq, Eq, MlsSize, MlsEncode, MlsDecode)]
 pub struct LastResortKeyPackageExt;

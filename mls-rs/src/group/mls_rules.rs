@@ -226,7 +226,7 @@ pub trait MlsRules: Send + Sync {
     }
 
     #[cfg(feature = "application_data")]
-    /// When receiving an [ApplicationDataUpdateProposal](crate::group::proposal::ApplicationDataUpdateProposal),
+    /// When receiving an [AppDataUpdateProposal](crate::group::proposal::AppDataUpdateProposal),
     /// this will be called with the proposal's [ComponentId], the existing component data if already present in the
     /// group context, and the update data. This then returns the new component data to be stored.
     async fn update_components(
