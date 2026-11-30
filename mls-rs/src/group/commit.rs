@@ -276,7 +276,7 @@ where
     }
 
     #[cfg(feature = "application_data")]
-    /// Insert an [`ApplicationDataProposal`](crate::group::proposal::ApplicationDataProposal) into
+    /// Insert an [`AppEphemeralProposal`](crate::group::proposal::AppEphemeralProposal) into
     /// the current commit that is being built.
     pub fn app_ephemeral(
         mut self,
@@ -289,7 +289,7 @@ where
     }
 
     #[cfg(feature = "application_data")]
-    /// Insert an [`ApplicationDataUpdateProposal`](crate::group::proposal::ApplicationDataUpdateProposal) into
+    /// Insert an [`AppDataUpdateProposal`](crate::group::proposal::AppDataUpdateProposal) into
     /// the current commit that is being built.
     pub fn application_data_update(
         mut self,
