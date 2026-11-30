@@ -1,0 +1,60 @@
+mls-rs/src/group/proposal_filter/filtering.rs
+  s_1f21575c580e51::t_597758b952db31 140-142,697-723
+  s_1f21575c580e51::t_3998d30f359f87 724-729
+mls-rs/tests/client_tests.rs
+  s_1f21575c580e51::t_1c4557b7a2cb1f 1313-1400,1815-1818
+  s_1f21575c580e51::t_d60c90bbf27650 1819
+mls-rs/src/group/proposal_filter/filtering_common.rs
+  s_1f21575c580e51::t_597758b952db31 52-53,193-196
+  s_1f21575c580e51::t_a2856dad88720e 197-199
+mls-rs/src/group/mls_rules.rs
+  s_1f21575c580e51::t_597758b952db31 215-218,224-225
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "4a5da2ab9b8113c0a10aa51e48723be80521a136",
+  "prompts": {},
+  "sessions": {
+    "s_1f21575c580e51": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d1907856-31f7-439b-be24-24be43826f05",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "jean-sol-patre <jeansolpatre@pm.me>"
+    }
+  },
+  "token_usage": {
+    "attributable": {
+      "total": {
+        "input_tokens": 22,
+        "output_tokens": 7402,
+        "cache_creation_input_tokens": 10242,
+        "cache_read_input_tokens": 3545715
+      },
+      "by_tool_model": {
+        "claude::claude-opus-5-5": {
+          "input_tokens": 22,
+          "output_tokens": 7402,
+          "cache_creation_input_tokens": 10242,
+          "cache_read_input_tokens": 3545715
+        }
+      },
+      "tool_uses": {
+        "bash": 9,
+        "edit": 1,
+        "read": 1
+      }
+    },
+    "by_prompt": {
+      "s_1f21575c580e51": {
+        "input_tokens": 22,
+        "output_tokens": 7402,
+        "cache_creation_input_tokens": 10242,
+        "cache_read_input_tokens": 3545715
+      }
+    }
+  },
+  "proton_build": "1.7.6-proton.8"
+}
