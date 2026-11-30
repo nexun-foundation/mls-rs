@@ -18,6 +18,20 @@ mls-rs/src/group/proposal_filter/filtering.rs
       "human_author": "jean-sol-patre <jeansolpatre@pm.me>"
     }
   },
+  "commit_stats": {
+    "human_additions": 0,
+    "unknown_additions": 0,
+    "ai_additions": 86,
+    "ai_accepted": 86,
+    "git_diff_deleted_lines": 32,
+    "git_diff_added_lines": 86,
+    "tool_model_breakdown": {
+      "claude::claude-opus-5-5": {
+        "ai_additions": 86,
+        "ai_accepted": 86
+      }
+    }
+  },
   "token_usage": {
     "attributable": {
       "total": {
@@ -47,6 +61,12 @@ mls-rs/src/group/proposal_filter/filtering.rs
         "cache_read_input_tokens": 2732901
       }
     }
+  },
+  "activity": {
+    "added_sloc": 81,
+    "deleted_sloc": 32,
+    "checkpoints": 2,
+    "span_seconds": 18
   },
   "proton_build": "1.7.6-proton.8"
 }
