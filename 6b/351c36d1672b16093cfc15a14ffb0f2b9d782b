@@ -1,0 +1,79 @@
+mls-rs/tests/client_tests.rs
+  s_1f21575c580e51::t_c176ea416af676 1087-1139,1145-1161
+  s_1f21575c580e51::t_2bc457650b5cec 1140-1144
+mls-rs/src/group/message_processor.rs
+  s_1f21575c580e51::t_929d81ccd8e40a 289-291
+  s_1f21575c580e51::t_2bc457650b5cec 842-850
+mls-rs/src/group/external_commit.rs
+  s_1f21575c580e51::t_b36508628e4f69 58,82,122,125,372
+mls-rs/src/group/commit.rs
+  s_1f21575c580e51::t_2bc457650b5cec 945-953
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "6b351c36d1672b16093cfc15a14ffb0f2b9d782b",
+  "prompts": {},
+  "sessions": {
+    "s_1f21575c580e51": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d1907856-31f7-439b-be24-24be43826f05",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "jean-sol-patre <jeansolpatre@pm.me>"
+    }
+  },
+  "token_usage": {
+    "attributable": {
+      "total": {
+        "input_tokens": 2,
+        "output_tokens": 407,
+        "cache_creation_input_tokens": 898,
+        "cache_read_input_tokens": 243193
+      },
+      "by_tool_model": {
+        "claude::claude-opus-5-5": {
+          "input_tokens": 2,
+          "output_tokens": 407,
+          "cache_creation_input_tokens": 898,
+          "cache_read_input_tokens": 243193
+        }
+      },
+      "tool_uses": {
+        "bash": 1
+      }
+    },
+    "carried": {
+      "total": {
+        "input_tokens": 52,
+        "output_tokens": 29180,
+        "cache_creation_input_tokens": 134444,
+        "cache_read_input_tokens": 1417543
+      },
+      "by_tool_model": {
+        "claude::claude-haiku-5-5": {
+          "input_tokens": 6,
+          "output_tokens": 12844,
+          "cache_creation_input_tokens": 43385,
+          "cache_read_input_tokens": 28933
+        },
+        "claude::claude-opus-5-5": {
+          "input_tokens": 46,
+          "output_tokens": 16336,
+          "cache_creation_input_tokens": 91059,
+          "cache_read_input_tokens": 1388610
+        }
+      }
+    },
+    "by_prompt": {
+      "s_1f21575c580e51": {
+        "input_tokens": 2,
+        "output_tokens": 407,
+        "cache_creation_input_tokens": 898,
+        "cache_read_input_tokens": 243193
+      }
+    }
+  },
+  "proton_build": "1.7.6-proton.8"
+}
