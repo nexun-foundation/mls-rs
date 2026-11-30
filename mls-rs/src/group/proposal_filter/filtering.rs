@@ -52,16 +52,13 @@ use mls_rs_core::{
     psk::PreSharedKeyStorage,
 };
 
-#[cfg(any(
-    feature = "custom_proposal",
-    not(any(mls_build_async, feature = "rayon"))
-))]
-use itertools::Itertools;
-
 use crate::group::ExternalInit;
 
 #[cfg(feature = "psk")]
 use crate::group::proposal::PreSharedKeyProposal;
+
+#[cfg(not(any(mls_build_async, feature = "rayon")))]
+use itertools::Itertools;
 
 #[cfg(all(not(mls_build_async), feature = "rayon"))]
 use {crate::iter::ParallelIteratorExt, rayon::prelude::*};
@@ -899,29 +896,39 @@ fn leaf_index_of_update_sender(p: &ProposalInfo<UpdateProposal>) -> Result<LeafI
     }
 }
 
-#[cfg(feature = "custom_proposal")]
+/// Proposals of a type outside of RFC 9420 (custom, AppDataUpdate and AppEphemeral) are only
+/// valid if every member lists their type in its capabilities (Section 11.1 of RFC 9420)
+#[cfg(any(feature = "custom_proposal", feature = "application_data"))]
 pub(super) fn filter_out_unsupported_custom_proposals(
     proposals: &mut ProposalBundle,
     tree: &TreeKemPublic,
     strategy: FilterStrategy,
 ) -> Result<(), MlsError> {
-    let supported_types = proposals
-        .custom_proposal_types()
-        .filter(|t| tree.can_support_proposal(*t))
-        .collect_vec();
-
-    proposals.retain_custom(|p| {
-        let proposal_type = p.proposal.proposal_type();
-
+    let is_supported = |is_by_ref: bool, proposal_type: ProposalType| {
         apply_strategy(
             strategy,
-            p.is_by_reference(),
-            supported_types
-                .contains(&proposal_type)
+            is_by_ref,
+            tree.can_support_proposal(proposal_type)
                 .then_some(())
                 .ok_or(MlsError::UnsupportedCustomProposal(proposal_type)),
         )
-    })
+    };
+
+    #[cfg(feature = "custom_proposal")]
+    proposals.retain_custom(|p| is_supported(p.is_by_reference(), p.proposal.proposal_type()))?;
+
+    #[cfg(feature = "application_data")]
+    {
+        proposals.retain_by_type::<crate::group::AppDataUpdateProposal, _, _>(|p| {
+            is_supported(p.is_by_reference(), ProposalType::APP_DATA_UPDATE)
+        })?;
+
+        proposals.retain_by_type::<crate::group::AppEphemeralProposal, _, _>(|p| {
+            is_supported(p.is_by_reference(), ProposalType::APP_EPHEMERAL)
+        })?;
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]

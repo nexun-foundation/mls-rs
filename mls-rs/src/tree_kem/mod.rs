@@ -70,7 +70,7 @@ pub(crate) mod tree_utils;
 #[cfg(test)]
 mod interop_test_vectors;
 
-#[cfg(feature = "custom_proposal")]
+#[cfg(any(feature = "custom_proposal", feature = "application_data"))]
 use crate::group::proposal::ProposalType;
 
 #[derive(Clone, Debug, MlsEncode, MlsDecode, MlsSize, Default)]
@@ -243,12 +243,12 @@ impl TreeKemPublic {
         )
     }
 
-    #[cfg(feature = "custom_proposal")]
+    #[cfg(any(feature = "custom_proposal", feature = "application_data"))]
     pub fn can_support_proposal(&self, proposal_type: ProposalType) -> bool {
-        #[cfg(feature = "tree_index")]
+        #[cfg(all(feature = "tree_index", feature = "custom_proposal"))]
         return self.index.count_supporting_proposal(proposal_type) == self.occupied_leaf_count();
 
-        #[cfg(not(feature = "tree_index"))]
+        #[cfg(not(all(feature = "tree_index", feature = "custom_proposal")))]
         self.nodes
             .non_empty_leaves()
             .all(|(_, l)| l.capabilities.proposals.contains(&proposal_type))

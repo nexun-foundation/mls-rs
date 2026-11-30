@@ -44,7 +44,7 @@ use std::collections::HashSet;
 #[cfg(feature = "by_ref_proposal")]
 use super::filtering::{apply_strategy, filter_out_invalid_proposers, FilterStrategy};
 
-#[cfg(feature = "custom_proposal")]
+#[cfg(any(feature = "custom_proposal", feature = "application_data"))]
 use super::filtering::filter_out_unsupported_custom_proposals;
 
 #[cfg(feature = "application_data")]
@@ -363,7 +363,10 @@ where
     }
 }
 
-#[cfg(all(feature = "custom_proposal", feature = "by_ref_proposal"))]
+#[cfg(all(
+    any(feature = "custom_proposal", feature = "application_data"),
+    feature = "by_ref_proposal"
+))]
 pub(crate) fn prepare_proposals_for_mls_rules(
     proposals: &mut ProposalBundle,
     direction: CommitDirection,
@@ -381,7 +384,7 @@ pub(crate) fn prepare_proposals_for_mls_rules(
     filter_out_unsupported_custom_proposals(&proposals, tree)
 }
 
-#[cfg(not(feature = "custom_proposal"))]
+#[cfg(not(any(feature = "custom_proposal", feature = "application_data")))]
 pub(crate) fn prepare_proposals_for_mls_rules(
     _: &mut ProposalBundle,
     _: CommitDirection,

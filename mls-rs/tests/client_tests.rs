@@ -1226,6 +1226,90 @@ async fn test_group_external_commit_application_data_update_is_validated() {
     test_on_all_params(test_external_commit_application_data_update_is_validated).await;
 }
 
+#[cfg(all(feature = "application_data", feature = "private_message"))]
+#[cfg_attr(not(mls_build_async), maybe_async::must_be_sync)]
+async fn test_app_data_proposals_require_support_by_every_member(
+    _protocol_version: ProtocolVersion,
+    cipher_suite: CipherSuite,
+    participants: usize,
+    encrypt_controls: bool,
+) {
+    use mls_rs::group::proposal::ProposalType;
+
+    let commit_options = CommitOptions::new()
+        .with_ratchet_tree_extension(false)
+        .with_single_welcome_message(true)
+        .with_path_required(false);
+    let encryption_options = EncryptionOptions::new(encrypt_controls, PaddingMode::StepFunction);
+    let rules = ApplicationDataRules::new(
+        DefaultMlsRules::new()
+            .with_commit_options(commit_options)
+            .with_encryption_options(encryption_options),
+    );
+
+    let mut groups = get_test_group_with_rules(
+        cipher_suite,
+        participants,
+        rules.clone(),
+        #[cfg(feature = "by_ref_proposal")]
+        None,
+    )
+    .await;
+
+    // this member supports AppEphemeral but not AppDataUpdate
+    let partial = setup_mls_client_with_proposal_types(
+        participants,
+        cipher_suite,
+        rules,
+        &[ProposalType::APP_EPHEMERAL],
+    )
+    .await;
+
+    let kp = partial
+        .generate_key_package_message(Default::default(), Default::default(), None)
+        .await
+        .unwrap();
+
+    groups[0]
+        .commit_builder()
+        .add_member(kp)
+        .unwrap()
+        .build()
+        .await
+        .unwrap();
+    groups[0].apply_pending_commit().await.unwrap();
+
+    let res = groups[0]
+        .commit_builder()
+        .application_data_update(10, AppDataUpdateOperation::Update(b"hello".to_vec()))
+        .unwrap()
+        .build()
+        .await
+        .map(|_| ());
+
+    assert_matches!(
+        res,
+        Err(MlsError::UnsupportedCustomProposal(
+            ProposalType::APP_DATA_UPDATE
+        ))
+    );
+
+    // every member supports AppEphemeral
+    groups[0]
+        .commit_builder()
+        .app_ephemeral(10, b"hello".to_vec())
+        .unwrap()
+        .build()
+        .await
+        .unwrap();
+}
+
+#[cfg(all(feature = "application_data", feature = "private_message"))]
+#[maybe_async::test(not(mls_build_async), async(mls_build_async, futures_test))]
+async fn test_group_app_data_proposals_require_support_by_every_member() {
+    test_on_all_params(test_app_data_proposals_require_support_by_every_member).await;
+}
+
 #[cfg(feature = "application_data")]
 #[cfg_attr(not(mls_build_async), maybe_async::must_be_sync)]
 async fn test_application_data_update_proposals(
@@ -1735,6 +1819,28 @@ pub(crate) async fn setup_mls_client<Rules: MlsRules + Clone>(
     cipher_suite: CipherSuite,
     rules: Rules,
 ) -> Client<impl MlsConfig> {
+    setup_mls_client_with_proposal_types(
+        id,
+        cipher_suite,
+        rules,
+        #[cfg(feature = "application_data")]
+        &[
+            mls_rs::group::proposal::ProposalType::APP_DATA_UPDATE,
+            mls_rs::group::proposal::ProposalType::APP_EPHEMERAL,
+        ],
+        #[cfg(not(feature = "application_data"))]
+        &[],
+    )
+    .await
+}
+
+#[cfg_attr(not(mls_build_async), maybe_async::must_be_sync)]
+async fn setup_mls_client_with_proposal_types<Rules: MlsRules + Clone>(
+    id: usize,
+    cipher_suite: CipherSuite,
+    rules: Rules,
+    proposal_types: &[mls_rs::group::proposal::ProposalType],
+) -> Client<impl MlsConfig> {
     let credential =
         BasicCredential::new(format!("client-{id}").as_bytes().to_vec()).into_credential();
     let crypto = TestCryptoProvider::new();
@@ -1756,5 +1862,7 @@ pub(crate) async fn setup_mls_client<Rules: MlsRules + Clone>(
         client = client.extension_type(APPLICATION_DATA);
     }
 
-    client.build()
+    client
+        .custom_proposal_types(proposal_types.iter().copied())
+        .build()
 }
