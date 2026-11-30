@@ -556,6 +556,22 @@ impl ProposalBundle {
         &self.app_ephemeral_proposals
     }
 
+    /// Data of the AppEphemeral proposals in the bundle, grouped by component. Data for the same
+    /// component is in the order of the proposals in the bundle.
+    #[cfg(feature = "application_data")]
+    pub(crate) fn app_ephemeral_data(
+        &self,
+    ) -> alloc::collections::BTreeMap<crate::group::ComponentId, Vec<Vec<u8>>> {
+        self.app_ephemeral_proposals
+            .iter()
+            .fold(Default::default(), |mut acc, p| {
+                acc.entry(p.proposal.component_id)
+                    .or_default()
+                    .push(p.proposal.data.clone());
+                acc
+            })
+    }
+
     /// Custom proposals in the bundle.
     #[cfg(feature = "custom_proposal")]
     pub fn custom_proposals(&self) -> &[ProposalInfo<CustomProposal>] {

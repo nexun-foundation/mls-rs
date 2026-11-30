@@ -8,8 +8,6 @@ use alloc::vec::Vec;
 use core::fmt::Debug;
 use mls_rs_codec::{MlsDecode, MlsEncode, MlsSize};
 use mls_rs_core::{crypto::SignatureSecretKey, error::IntoAnyError};
-#[cfg(feature = "application_data")]
-use std::collections::BTreeMap;
 
 use crate::{
     cipher_suite::CipherSuite,
@@ -938,12 +936,7 @@ where
         };
 
         #[cfg(feature = "application_data")]
-        let application_data = provisional_state
-            .applied_proposals
-            .app_ephemeral_proposals()
-            .iter()
-            .map(|p| (p.proposal.component_id, p.proposal.data.clone()))
-            .collect::<BTreeMap<ComponentId, Vec<u8>>>();
+        let application_data = provisional_state.applied_proposals.app_ephemeral_data();
 
         let welcome_messages =
             if commit_options.single_welcome_message && !encrypted_path_secrets.is_empty() {

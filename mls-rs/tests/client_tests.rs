@@ -1084,6 +1084,81 @@ async fn test_group_application_data_proposals() {
     test_on_all_params(test_application_data_proposals).await;
 }
 
+#[cfg(all(feature = "application_data", feature = "private_message"))]
+#[cfg_attr(not(mls_build_async), maybe_async::must_be_sync)]
+async fn test_app_ephemeral_proposals(
+    _protocol_version: ProtocolVersion,
+    cipher_suite: CipherSuite,
+    participants: usize,
+    encrypt_controls: bool,
+) {
+    let commit_options = CommitOptions::new()
+        .with_ratchet_tree_extension(false)
+        .with_single_welcome_message(true)
+        .with_path_required(false);
+    let encryption_options = EncryptionOptions::new(encrypt_controls, PaddingMode::StepFunction);
+    let rules = ApplicationDataRules(
+        DefaultMlsRules::new()
+            .with_commit_options(commit_options)
+            .with_encryption_options(encryption_options),
+    );
+
+    let mut groups = get_test_group_with_rules(
+        cipher_suite,
+        participants,
+        rules,
+        #[cfg(feature = "by_ref_proposal")]
+        None,
+    )
+    .await;
+
+    let committer = (0..groups.len()).sample(&mut rand::rng(), 1)[0];
+
+    // several AppEphemeral proposals for the same component must all be kept, in Commit order
+    let commit = groups[committer]
+        .commit_builder()
+        .app_ephemeral(10, b"first".to_vec())
+        .unwrap()
+        .app_ephemeral(12, b"other".to_vec())
+        .unwrap()
+        .app_ephemeral(10, b"second".to_vec())
+        .unwrap()
+        .build()
+        .await
+        .unwrap()
+        .commit_message;
+
+    let expected = std::collections::BTreeMap::from([
+        (10, vec![b"first".to_vec(), b"second".to_vec()]),
+        (12, vec![b"other".to_vec()]),
+    ]);
+
+    let committer_index = groups[committer].current_member_index();
+
+    for group in &mut groups {
+        let description = if group.current_member_index() != committer_index {
+            match group
+                .process_incoming_message(commit.clone())
+                .await
+                .unwrap()
+            {
+                ReceivedMessage::Commit(description) => description,
+                _ => unreachable!(),
+            }
+        } else {
+            group.apply_pending_commit().await.unwrap()
+        };
+
+        assert_eq!(description.application_data, expected);
+    }
+}
+
+#[cfg(all(feature = "application_data", feature = "private_message"))]
+#[maybe_async::test(not(mls_build_async), async(mls_build_async, futures_test))]
+async fn test_group_app_ephemeral_proposals() {
+    test_on_all_params(test_app_ephemeral_proposals).await;
+}
+
 #[cfg(feature = "application_data")]
 #[cfg_attr(not(mls_build_async), maybe_async::must_be_sync)]
 async fn test_application_data_update_proposals(
