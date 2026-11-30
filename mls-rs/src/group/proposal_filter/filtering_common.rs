@@ -47,6 +47,11 @@ use super::filtering::{apply_strategy, filter_out_invalid_proposers, FilterStrat
 #[cfg(feature = "custom_proposal")]
 use super::filtering::filter_out_unsupported_custom_proposals;
 
+#[cfg(feature = "application_data")]
+use super::filtering::filter_out_invalid_application_data_updates;
+#[cfg(feature = "application_data")]
+use crate::group::application_data::application_data_from_extensions;
+
 #[derive(Debug)]
 pub(crate) struct ProposalApplier<'a, C, P, CSP, Rules> {
     pub original_tree: &'a TreeKemPublic,
@@ -171,6 +176,16 @@ where
             self.psk_storage,
         )
         .await?;
+
+        // AppDataUpdate proposals in an external Commit are validated like the ones in a member Commit
+        #[cfg(feature = "application_data")]
+        let proposals = filter_out_invalid_application_data_updates(
+            FilterStrategy::IgnoreNone,
+            proposals,
+            &application_data_from_extensions(self.original_context.extensions())?
+                .unwrap_or_default(),
+            self.user_rules,
+        )?;
 
         let mut output = self
             .apply_proposal_changes(
