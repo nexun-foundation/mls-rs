@@ -23,6 +23,20 @@ mls-rs/tests/client_tests.rs
       "human_author": "jean-sol-patre <jeansolpatre@pm.me>"
     }
   },
+  "commit_stats": {
+    "human_additions": 0,
+    "unknown_additions": 0,
+    "ai_additions": 101,
+    "ai_accepted": 101,
+    "git_diff_deleted_lines": 8,
+    "git_diff_added_lines": 101,
+    "tool_model_breakdown": {
+      "claude::claude-opus-5-5": {
+        "ai_additions": 101,
+        "ai_accepted": 101
+      }
+    }
+  },
   "token_usage": {
     "attributable": {
       "total": {
@@ -52,6 +66,12 @@ mls-rs/tests/client_tests.rs
         "cache_read_input_tokens": 6238691
       }
     }
+  },
+  "activity": {
+    "added_sloc": 93,
+    "deleted_sloc": 12,
+    "checkpoints": 4,
+    "span_seconds": 31
   },
   "proton_build": "1.7.6-proton.8"
 }
