@@ -632,7 +632,7 @@ fn filter_out_external_init(
 }
 
 #[cfg(feature = "application_data")]
-fn filter_out_invalid_application_data_updates<Rules>(
+pub(super) fn filter_out_invalid_application_data_updates<Rules>(
     strategy: FilterStrategy,
     mut proposals: ProposalBundle,
     application_data: &ApplicationDataDictionary,
