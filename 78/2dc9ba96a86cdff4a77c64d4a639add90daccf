@@ -1,0 +1,57 @@
+mls-rs/src/group/application_data.rs
+  s_1f21575c580e51::t_76eceae8e9db54 17-18,20,25
+mls-rs/src/group/mls_rules.rs
+  s_1f21575c580e51::t_76eceae8e9db54 231
+mls-rs/src/extension/recommended.rs
+  s_1f21575c580e51::t_732a5025a23818 20-23
+mls-rs-core/src/group/proposal_type.rs
+  s_1f21575c580e51::t_76eceae8e9db54 64
+mls-rs/src/group/commit.rs
+  s_1f21575c580e51::t_76eceae8e9db54 281,294
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "782dc9ba96a86cdff4a77c64d4a639add90daccf",
+  "prompts": {},
+  "sessions": {
+    "s_1f21575c580e51": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d1907856-31f7-439b-be24-24be43826f05",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "jean-sol-patre <jeansolpatre@pm.me>"
+    }
+  },
+  "token_usage": {
+    "attributable": {
+      "total": {
+        "input_tokens": 16,
+        "output_tokens": 4810,
+        "cache_creation_input_tokens": 7515,
+        "cache_read_input_tokens": 2908403
+      },
+      "by_tool_model": {
+        "claude::claude-opus-5-5": {
+          "input_tokens": 16,
+          "output_tokens": 4810,
+          "cache_creation_input_tokens": 7515,
+          "cache_read_input_tokens": 2908403
+        }
+      },
+      "tool_uses": {
+        "bash": 8
+      }
+    },
+    "by_prompt": {
+      "s_1f21575c580e51": {
+        "input_tokens": 16,
+        "output_tokens": 4810,
+        "cache_creation_input_tokens": 7515,
+        "cache_read_input_tokens": 2908403
+      }
+    }
+  },
+  "proton_build": "1.7.6-proton.8"
+}
