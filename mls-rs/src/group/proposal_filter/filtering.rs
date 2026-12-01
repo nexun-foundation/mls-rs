@@ -112,6 +112,13 @@ where
 
         let proposals = filter_out_extra_group_context_extensions(strategy, proposals)?;
 
+        #[cfg(feature = "application_data")]
+        let proposals = filter_out_group_context_extensions_changing_app_data(
+            strategy,
+            proposals,
+            self.original_context.extensions(),
+        )?;
+
         let proposals =
             filter_out_invalid_reinit(strategy, proposals, self.original_context.protocol_version)?;
 
@@ -561,6 +568,30 @@ fn filter_out_extra_group_context_extensions(
             (!core::mem::replace(&mut found, true))
                 .then_some(())
                 .ok_or(MlsError::MoreThanOneGroupContextExtensionsProposal),
+        )
+    })?;
+
+    Ok(proposals)
+}
+
+/// A GroupContextExtensions proposal must carry the app_data_dictionary extension of the current
+/// epoch unchanged, or omit it if the current epoch has none. Only AppDataUpdate proposals can change
+/// it (draft-ietf-mls-extensions-11, Section 4.7).
+#[cfg(feature = "application_data")]
+fn filter_out_group_context_extensions_changing_app_data(
+    strategy: FilterStrategy,
+    mut proposals: ProposalBundle,
+    current_extensions: &ExtensionList,
+) -> Result<ProposalBundle, MlsError> {
+    let current = current_extensions.get(APPLICATION_DATA);
+
+    proposals.retain_by_type::<ExtensionList, _, _>(|p| {
+        apply_strategy(
+            strategy,
+            p.is_by_reference(),
+            (p.proposal.get(APPLICATION_DATA) == current)
+                .then_some(())
+                .ok_or(MlsError::AppDataDictionaryChangedByGroupContextExtensions),
         )
     })?;
 

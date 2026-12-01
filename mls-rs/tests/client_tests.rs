@@ -1395,6 +1395,97 @@ async fn test_group_external_commit_keeps_application_data_update_order() {
     test_on_all_params(test_external_commit_keeps_application_data_update_order).await;
 }
 
+#[cfg(all(feature = "application_data", feature = "private_message"))]
+#[cfg_attr(not(mls_build_async), maybe_async::must_be_sync)]
+async fn test_group_context_extensions_cannot_change_app_data_dictionary(
+    _protocol_version: ProtocolVersion,
+    cipher_suite: CipherSuite,
+    participants: usize,
+    encrypt_controls: bool,
+) {
+    use mls_rs::Extension;
+
+    let commit_options = CommitOptions::new()
+        .with_ratchet_tree_extension(false)
+        .with_single_welcome_message(true)
+        .with_path_required(false);
+    let encryption_options = EncryptionOptions::new(encrypt_controls, PaddingMode::StepFunction);
+    let rules = ApplicationDataRules::new(
+        DefaultMlsRules::new()
+            .with_commit_options(commit_options)
+            .with_encryption_options(encryption_options),
+    );
+
+    let mut groups = get_test_group_with_rules(
+        cipher_suite,
+        participants,
+        rules,
+        #[cfg(feature = "by_ref_proposal")]
+        None,
+    )
+    .await;
+
+    let commit = groups[0]
+        .commit_builder()
+        .application_data_update(10, AppDataUpdateOperation::Update(b"hello".to_vec()))
+        .unwrap()
+        .build()
+        .await
+        .unwrap();
+    all_process_message(&mut groups, &commit.commit_message, 0, true).await;
+
+    let current = groups[0].context().extensions.clone();
+    assert!(current.has_extension(APPLICATION_DATA));
+
+    // carrying the app_data_dictionary extension unchanged is valid
+    groups[0]
+        .commit_builder()
+        .set_group_context_ext(current.clone())
+        .unwrap()
+        .build()
+        .await
+        .unwrap();
+    groups[0].clear_pending_commit();
+
+    // changing it is not
+    let mut changed = current.clone();
+    changed.set(Extension::new(APPLICATION_DATA, vec![0x00]));
+
+    let res = groups[0]
+        .commit_builder()
+        .set_group_context_ext(changed)
+        .unwrap()
+        .build()
+        .await
+        .map(|_| ());
+    assert_matches!(
+        res,
+        Err(MlsError::AppDataDictionaryChangedByGroupContextExtensions)
+    );
+
+    // nor is omitting it
+    let mut removed = current;
+    removed.remove(APPLICATION_DATA);
+
+    let res = groups[0]
+        .commit_builder()
+        .set_group_context_ext(removed)
+        .unwrap()
+        .build()
+        .await
+        .map(|_| ());
+    assert_matches!(
+        res,
+        Err(MlsError::AppDataDictionaryChangedByGroupContextExtensions)
+    );
+}
+
+#[cfg(all(feature = "application_data", feature = "private_message"))]
+#[maybe_async::test(not(mls_build_async), async(mls_build_async, futures_test))]
+async fn test_group_group_context_extensions_cannot_change_app_data_dictionary() {
+    test_on_all_params(test_group_context_extensions_cannot_change_app_data_dictionary).await;
+}
+
 #[cfg(feature = "application_data")]
 #[cfg_attr(not(mls_build_async), maybe_async::must_be_sync)]
 async fn test_application_data_update_proposals(
