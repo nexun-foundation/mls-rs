@@ -828,6 +828,26 @@ where
         proposal: Proposal,
         authenticated_data: Vec<u8>,
     ) -> Result<MlsMessage, MlsError> {
+        #[cfg(feature = "private_message")]
+        let wire_format = self
+            .encryption_options()?
+            .control_wire_format(Sender::Member(*self.private_tree.self_index));
+
+        #[cfg(not(feature = "private_message"))]
+        let wire_format = WireFormat::PublicMessage;
+
+        self.proposal_message_with_wire_format(proposal, authenticated_data, wire_format)
+            .await
+    }
+
+    #[cfg(feature = "by_ref_proposal")]
+    #[cfg_attr(not(mls_build_async), maybe_async::must_be_sync)]
+    async fn proposal_message_with_wire_format(
+        &mut self,
+        proposal: Proposal,
+        authenticated_data: Vec<u8>,
+        wire_format: WireFormat,
+    ) -> Result<MlsMessage, MlsError> {
         let sender = Sender::Member(*self.private_tree.self_index);
 
         let auth_content = AuthenticatedContent::new_signed(
@@ -836,10 +856,7 @@ where
             sender,
             Content::Proposal(alloc::boxed::Box::new(proposal.clone())),
             &self.signer,
-            #[cfg(feature = "private_message")]
-            self.encryption_options()?.control_wire_format(sender),
-            #[cfg(not(feature = "private_message"))]
-            WireFormat::PublicMessage,
+            wire_format,
             authenticated_data,
         )
         .await?;
@@ -1142,6 +1159,14 @@ where
         }))
     }
 
+    /// Create a proposal message that removes this member from the group.
+    ///
+    /// The message is always a PublicMessage, whatever the
+    /// [`EncryptionOptions`](crate::mls_rules::EncryptionOptions), so that external joiners can
+    /// include the proposal in their Commit.
+    ///
+    /// `authenticated_data` will be sent unencrypted along with the contents
+    /// of the proposal message.
     #[cfg(all(
         feature = "by_ref_proposal",
         feature = "custom_proposal",
@@ -1156,7 +1181,15 @@ where
             return Err(MlsError::SelfRemoveAlreadyProposed);
         }
         let proposal = Proposal::SelfRemove(SelfRemoveProposal {});
-        self.proposal_message(proposal, authenticated_data).await
+
+        // SelfRemove proposals MUST be sent in an MLS PublicMessage so that external joiners can
+        // include them in their Commit (draft-ietf-mls-extensions-11, Section 6.3.1)
+        self.proposal_message_with_wire_format(
+            proposal,
+            authenticated_data,
+            WireFormat::PublicMessage,
+        )
+        .await
     }
 
     /// Create a proposal message that adds an external pre shared key to the group.
@@ -6194,6 +6227,31 @@ mod tests {
         alice.propose_self_remove(Vec::new()).await.unwrap();
         let again = alice.propose_self_remove(Vec::new()).await;
         assert_matches!(again, Err(MlsError::SelfRemoveAlreadyProposed));
+    }
+
+    // draft-ietf-mls-extensions-11, Section 6.3.1: SelfRemove proposals MUST be sent in an MLS
+    // PublicMessage, so that external joiners can include them in their Commit
+    #[cfg(all(
+        feature = "by_ref_proposal",
+        feature = "custom_proposal",
+        feature = "self_remove_proposal",
+        feature = "private_message"
+    ))]
+    #[maybe_async::test(not(mls_build_async), async(mls_build_async, crate::futures_test))]
+    async fn self_remove_is_sent_as_public_message_even_when_encrypting_control_messages() {
+        let mut alice = test_group_custom_config(TEST_PROTOCOL_VERSION, TEST_CIPHER_SUITE, |b| {
+            b.custom_proposal_type(ProposalType::SELF_REMOVE).mls_rules(
+                DefaultMlsRules::default()
+                    .with_encryption_options(EncryptionOptions::new(true, PaddingMode::None)),
+            )
+        })
+        .await;
+
+        let update = alice.propose_update(Vec::new()).await.unwrap();
+        assert_eq!(update.wire_format(), WireFormat::PrivateMessage);
+
+        let self_remove = alice.propose_self_remove(Vec::new()).await.unwrap();
+        assert_eq!(self_remove.wire_format(), WireFormat::PublicMessage);
     }
 
     #[cfg(all(
