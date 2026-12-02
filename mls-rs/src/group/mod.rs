@@ -6,8 +6,6 @@ use alloc::vec::Vec;
 use core::fmt::{self, Debug};
 use mls_rs_codec::{MlsDecode, MlsEncode, MlsSize};
 use mls_rs_core::error::IntoAnyError;
-#[cfg(feature = "last_resort_key_package_ext")]
-use mls_rs_core::extension::MlsExtension;
 use mls_rs_core::secret::Secret;
 use mls_rs_core::time::MlsTime;
 use snapshot::PendingCommitSnapshot;
@@ -17,8 +15,8 @@ use crate::cipher_suite::CipherSuite;
 use crate::client::MlsError;
 use crate::client_config::ClientConfig;
 use crate::crypto::{HpkeCiphertext, HpkePsk, SignatureSecretKey};
-#[cfg(feature = "last_resort_key_package_ext")]
-use crate::extension::LastResortKeyPackageExt;
+#[cfg(feature = "last_resort_key_package")]
+use crate::extension::LastResortKeyPackage;
 use crate::extension::RatchetTreeExt;
 use crate::identity::SigningIdentity;
 use crate::key_package::{KeyPackage, KeyPackageGeneration, KeyPackageRef};
@@ -113,7 +111,7 @@ pub use self::message_processor::CachedProposal;
 mod ciphertext_processor;
 
 #[cfg(feature = "application_data")]
-mod application_data;
+pub(crate) mod application_data;
 mod builder;
 mod commit;
 pub mod component_operation;
@@ -365,12 +363,10 @@ where
             .find_leaf_node(&key_package.leaf_node)
             .ok_or(MlsError::WelcomeKeyPackageNotFound)?;
 
-        #[cfg(not(feature = "last_resort_key_package_ext"))]
+        #[cfg(not(feature = "last_resort_key_package"))]
         let is_last_resort = false;
-        #[cfg(feature = "last_resort_key_package_ext")]
-        let is_last_resort = key_package
-            .extensions
-            .has_extension(LastResortKeyPackageExt::extension_type());
+        #[cfg(feature = "last_resort_key_package")]
+        let is_last_resort = LastResortKeyPackage::is_marked(&key_package.extensions)?;
         // Delete the key just used if this is not a last-resort key package.
         let used_key_package_ref = (!is_last_resort).then_some(key_package_generation.reference);
 
@@ -3932,15 +3928,18 @@ mod tests {
         assert_matches!(bob_group, Err(MlsError::WelcomeKeyPackageNotFound));
     }
 
-    #[cfg(feature = "last_resort_key_package_ext")]
+    #[cfg(feature = "last_resort_key_package")]
     #[maybe_async::test(not(mls_build_async), async(mls_build_async, crate::futures_test))]
     async fn test_last_resort_key_package() -> Result<(), MlsError> {
+        let mut key_package_extensions = ExtensionList::new();
+        LastResortKeyPackage::mark(&mut key_package_extensions)?;
+
         let mut alice_group = test_group(TEST_PROTOCOL_VERSION, TEST_CIPHER_SUITE).await;
         let (bob_client, bob_key_package) = test_client_with_key_pkg_custom(
             TEST_PROTOCOL_VERSION,
             TEST_CIPHER_SUITE,
             "bob",
-            vec![LastResortKeyPackageExt.into_extension().unwrap()].into(),
+            key_package_extensions,
             Default::default(),
             |_| {},
         )
@@ -3960,7 +3959,7 @@ mod tests {
             .join_group(None, &commit_output.welcome_messages[0], None)
             .await?;
         // This no longer deletes the key package
-        bob_group.write_to_storage(Default::default())?;
+        bob_group.write_to_storage(Default::default()).await?;
 
         // Carla adds Bob, reusing the same key package.
         let commit_output = carla_group
