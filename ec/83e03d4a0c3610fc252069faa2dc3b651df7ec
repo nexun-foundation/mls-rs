@@ -49,5 +49,10 @@ mls-rs/src/group/proposal_filter/filtering.rs
       }
     }
   },
+  "activity": {
+    "added_sloc": 122,
+    "deleted_sloc": 81,
+    "checkpoints": 1
+  },
   "proton_build": "1.7.6-proton.8"
 }
