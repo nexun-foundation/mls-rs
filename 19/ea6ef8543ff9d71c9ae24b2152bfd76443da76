@@ -2,15 +2,18 @@ mls-rs/src/group/proposal_filter/filtering.rs
   s_1f21575c580e51::t_165132b5b3168a 899-901,907,910-911,917-918,920-923,926-927
   s_1f21575c580e51::t_bb257998270aff 60-62
   s_1f21575c580e51::t_ad497201781b3a 915-916,919,924-925,928-931
+  s_1f21575c580e51::t_fa7948de210cd3 903-906,915-916,924,925,928-933
 mls-rs/tests/client_tests.rs
   s_1f21575c580e51::t_165132b5b3168a 1292
   s_1f21575c580e51::t_ad497201781b3a 1229-1291,1293-1312,1821-1842,1865-1867
+  s_1f21575c580e51::t_78eb501fc31195 1229-1291,1293-1312,1821-1842,1865-1867
 mls-rs/src/tree_kem/mod.rs
   s_1f21575c580e51::t_3230a6b04a11d0 246,248,251
   s_1f21575c580e51::t_cb5a3bf70fa81e 73
 mls-rs/src/group/proposal_filter/filtering_common.rs
   s_1f21575c580e51::t_165132b5b3168a 47,366-369
   s_1f21575c580e51::t_ad497201781b3a 387
+  s_1f21575c580e51::t_fa7948de210cd3 387
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -44,36 +47,41 @@ mls-rs/src/group/proposal_filter/filtering_common.rs
   "token_usage": {
     "attributable": {
       "total": {
-        "input_tokens": 36,
-        "output_tokens": 11362,
-        "cache_creation_input_tokens": 25775,
-        "cache_read_input_tokens": 4268633
+        "input_tokens": 182,
+        "output_tokens": 41746,
+        "cache_creation_input_tokens": 83065,
+        "cache_read_input_tokens": 24532297
       },
       "by_tool_model": {
         "claude::claude-opus-5-5": {
-          "input_tokens": 36,
-          "output_tokens": 11362,
-          "cache_creation_input_tokens": 25775,
-          "cache_read_input_tokens": 4268633
+          "input_tokens": 182,
+          "output_tokens": 41746,
+          "cache_creation_input_tokens": 83065,
+          "cache_read_input_tokens": 24532297
         }
       },
       "tool_uses": {
-        "bash": 18
+        "bash": 75,
+        "monitor": 1
       }
     },
     "by_prompt": {
       "s_1f21575c580e51": {
-        "input_tokens": 36,
-        "output_tokens": 11362,
-        "cache_creation_input_tokens": 25775,
-        "cache_read_input_tokens": 4268633
+        "input_tokens": 182,
+        "output_tokens": 41746,
+        "cache_creation_input_tokens": 83065,
+        "cache_read_input_tokens": 24532297
       }
-    }
+    },
+    "origins": [
+      "19ea6ef8543ff9d71c9ae24b2152bfd76443da76",
+      "c82c9462e7707aadead569bcb1dd94a0040c29d5"
+    ]
   },
   "activity": {
-    "added_sloc": 194,
-    "deleted_sloc": 89,
-    "checkpoints": 6,
+    "added_sloc": 362,
+    "deleted_sloc": 99,
+    "checkpoints": 9,
     "span_seconds": 163
   },
   "proton_build": "1.7.6-proton.8"
