@@ -68,10 +68,9 @@ mls-rs/src/group/external_commit.rs
     ]
   },
   "activity": {
-    "added_sloc": 85,
-    "deleted_sloc": 18,
-    "checkpoints": 4,
-    "span_seconds": 27
+    "added_sloc": 161,
+    "deleted_sloc": 13,
+    "checkpoints": 1
   },
   "proton_build": "1.7.6-proton.8"
 }
