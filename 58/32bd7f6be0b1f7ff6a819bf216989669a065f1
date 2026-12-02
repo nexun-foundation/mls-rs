@@ -1,13 +1,17 @@
 mls-rs/tests/client_tests.rs
   s_1f21575c580e51::t_51ccffd2a3eb46 1087-1161
+  s_1f21575c580e51::t_c176ea416af676 1087-1139,1145-1161
+  s_1f21575c580e51::t_2bc457650b5cec 1140-1144
 mls-rs/src/group/external_commit.rs
   s_1f21575c580e51::t_51ccffd2a3eb46 58,82,122,125,372
+  s_1f21575c580e51::t_b36508628e4f69 58,82,122,125,372
 mls-rs/src/group/proposal_filter/bundle.rs
   s_1f21575c580e51::t_51ccffd2a3eb46 559-574
 mls-rs/src/group/commit.rs
   s_1f21575c580e51::t_51ccffd2a3eb46 939
 mls-rs/src/group/message_processor.rs
   s_1f21575c580e51::t_51ccffd2a3eb46 289-291,838
+  s_1f21575c580e51::t_929d81ccd8e40a 289-291
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -41,36 +45,62 @@ mls-rs/src/group/message_processor.rs
   "token_usage": {
     "attributable": {
       "total": {
-        "input_tokens": 106,
-        "output_tokens": 28542,
-        "cache_creation_input_tokens": 55171,
-        "cache_read_input_tokens": 9687610
+        "input_tokens": 108,
+        "output_tokens": 28949,
+        "cache_creation_input_tokens": 56069,
+        "cache_read_input_tokens": 9930803
       },
       "by_tool_model": {
         "claude::claude-opus-5-5": {
-          "input_tokens": 106,
-          "output_tokens": 28542,
-          "cache_creation_input_tokens": 55171,
-          "cache_read_input_tokens": 9687610
+          "input_tokens": 108,
+          "output_tokens": 28949,
+          "cache_creation_input_tokens": 56069,
+          "cache_read_input_tokens": 9930803
         }
       },
       "tool_uses": {
-        "bash": 47
+        "bash": 48
+      }
+    },
+    "carried": {
+      "total": {
+        "input_tokens": 52,
+        "output_tokens": 29180,
+        "cache_creation_input_tokens": 134444,
+        "cache_read_input_tokens": 1417543
+      },
+      "by_tool_model": {
+        "claude::claude-haiku-5-5": {
+          "input_tokens": 6,
+          "output_tokens": 12844,
+          "cache_creation_input_tokens": 43385,
+          "cache_read_input_tokens": 28933
+        },
+        "claude::claude-opus-5-5": {
+          "input_tokens": 46,
+          "output_tokens": 16336,
+          "cache_creation_input_tokens": 91059,
+          "cache_read_input_tokens": 1388610
+        }
       }
     },
     "by_prompt": {
       "s_1f21575c580e51": {
-        "input_tokens": 106,
-        "output_tokens": 28542,
-        "cache_creation_input_tokens": 55171,
-        "cache_read_input_tokens": 9687610
+        "input_tokens": 108,
+        "output_tokens": 28949,
+        "cache_creation_input_tokens": 56069,
+        "cache_read_input_tokens": 9930803
       }
-    }
+    },
+    "origins": [
+      "5832bd7f6be0b1f7ff6a819bf216989669a065f1",
+      "6b351c36d1672b16093cfc15a14ffb0f2b9d782b"
+    ]
   },
   "activity": {
-    "added_sloc": 99,
-    "deleted_sloc": 39,
-    "checkpoints": 4,
+    "added_sloc": 122,
+    "deleted_sloc": 52,
+    "checkpoints": 5,
     "span_seconds": 2445
   },
   "proton_build": "1.7.6-proton.8"
