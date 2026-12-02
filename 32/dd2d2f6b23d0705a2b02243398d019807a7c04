@@ -37,32 +37,33 @@ mls-rs/src/group/external_commit.rs
   "token_usage": {
     "attributable": {
       "total": {
-        "input_tokens": 24,
-        "output_tokens": 6421,
-        "cache_creation_input_tokens": 10740,
-        "cache_read_input_tokens": 4480795
+        "input_tokens": 32,
+        "output_tokens": 7869,
+        "cache_creation_input_tokens": 14958,
+        "cache_read_input_tokens": 5480995
       },
       "by_tool_model": {
         "claude::claude-opus-5-5": {
-          "input_tokens": 24,
-          "output_tokens": 6421,
-          "cache_creation_input_tokens": 10740,
-          "cache_read_input_tokens": 4480795
+          "input_tokens": 32,
+          "output_tokens": 7869,
+          "cache_creation_input_tokens": 14958,
+          "cache_read_input_tokens": 5480995
         }
       },
       "tool_uses": {
-        "bash": 12
+        "bash": 16
       }
     },
     "by_prompt": {
       "s_1f21575c580e51": {
-        "input_tokens": 24,
-        "output_tokens": 6421,
-        "cache_creation_input_tokens": 10740,
-        "cache_read_input_tokens": 4480795
+        "input_tokens": 32,
+        "output_tokens": 7869,
+        "cache_creation_input_tokens": 14958,
+        "cache_read_input_tokens": 5480995
       }
     },
     "origins": [
+      "32dd2d2f6b23d0705a2b02243398d019807a7c04",
       "48674ec44edc688b638acc0ce379987b53460e00"
     ]
   },
