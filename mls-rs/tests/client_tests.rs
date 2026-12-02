@@ -1915,11 +1915,6 @@ impl MlsRules for ApplicationDataRules {
         v.extend(update);
         Ok(v)
     }
-
-    #[cfg(feature = "application_data")]
-    fn validate_component_data(&self, _component_id: ComponentId, _component_data: &[u8]) -> bool {
-        true
-    }
 }
 
 #[cfg_attr(not(mls_build_async), maybe_async::must_be_sync)]

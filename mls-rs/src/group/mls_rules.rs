@@ -219,13 +219,6 @@ pub trait MlsRules: Send + Sync {
     }
 
     #[cfg(feature = "application_data")]
-    /// checks the component data in an [ApplicationDataProposal](crate::group::proposal::ApplicationDataProposal)
-    /// if this returns false, the commit will be rejected
-    fn validate_component_data(&self, _component_id: ComponentId, _component_data: &[u8]) -> bool {
-        false
-    }
-
-    #[cfg(feature = "application_data")]
     /// When receiving an [AppDataUpdateProposal](crate::group::proposal::AppDataUpdateProposal),
     /// this will be called with the proposal's [ComponentId], the existing component data if already present in the
     /// group context, and the update data. This then returns the new component data to be stored.
