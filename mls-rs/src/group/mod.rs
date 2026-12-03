@@ -6,8 +6,6 @@ use alloc::vec::Vec;
 use core::fmt::{self, Debug};
 use mls_rs_codec::{MlsDecode, MlsEncode, MlsSize};
 use mls_rs_core::error::IntoAnyError;
-#[cfg(feature = "last_resort_key_package_ext")]
-use mls_rs_core::extension::MlsExtension;
 use mls_rs_core::secret::Secret;
 use mls_rs_core::time::MlsTime;
 use snapshot::PendingCommitSnapshot;
@@ -17,8 +15,8 @@ use crate::cipher_suite::CipherSuite;
 use crate::client::MlsError;
 use crate::client_config::ClientConfig;
 use crate::crypto::{HpkeCiphertext, HpkePsk, SignatureSecretKey};
-#[cfg(feature = "last_resort_key_package_ext")]
-use crate::extension::LastResortKeyPackageExt;
+#[cfg(feature = "last_resort_key_package")]
+use crate::extension::LastResortKeyPackage;
 use crate::extension::RatchetTreeExt;
 use crate::identity::SigningIdentity;
 use crate::key_package::{KeyPackage, KeyPackageGeneration, KeyPackageRef};
@@ -35,9 +33,7 @@ use crate::tree_kem::{math as tree_math, ValidatedUpdatePath};
 use crate::tree_kem::{TreeKemPrivate, TreeKemPublic};
 use crate::{CipherSuiteProvider, CryptoProvider};
 #[cfg(feature = "application_data")]
-pub use application_data::{
-    ApplicationDataDictionary, ComponentData, ComponentId, APPLICATION_DATA,
-};
+pub use application_data::{ApplicationDataDictionary, ComponentId, APPLICATION_DATA};
 pub use state::GroupState;
 
 #[cfg(feature = "by_ref_proposal")]
@@ -115,7 +111,7 @@ pub use self::message_processor::CachedProposal;
 mod ciphertext_processor;
 
 #[cfg(feature = "application_data")]
-mod application_data;
+pub(crate) mod application_data;
 mod builder;
 mod commit;
 pub mod component_operation;
@@ -367,12 +363,10 @@ where
             .find_leaf_node(&key_package.leaf_node)
             .ok_or(MlsError::WelcomeKeyPackageNotFound)?;
 
-        #[cfg(not(feature = "last_resort_key_package_ext"))]
+        #[cfg(not(feature = "last_resort_key_package"))]
         let is_last_resort = false;
-        #[cfg(feature = "last_resort_key_package_ext")]
-        let is_last_resort = key_package
-            .extensions
-            .has_extension(LastResortKeyPackageExt::extension_type());
+        #[cfg(feature = "last_resort_key_package")]
+        let is_last_resort = LastResortKeyPackage::is_marked(&key_package.extensions)?;
         // Delete the key just used if this is not a last-resort key package.
         let used_key_package_ref = (!is_last_resort).then_some(key_package_generation.reference);
 
@@ -830,6 +824,26 @@ where
         proposal: Proposal,
         authenticated_data: Vec<u8>,
     ) -> Result<MlsMessage, MlsError> {
+        #[cfg(feature = "private_message")]
+        let wire_format = self
+            .encryption_options()?
+            .control_wire_format(Sender::Member(*self.private_tree.self_index));
+
+        #[cfg(not(feature = "private_message"))]
+        let wire_format = WireFormat::PublicMessage;
+
+        self.proposal_message_with_wire_format(proposal, authenticated_data, wire_format)
+            .await
+    }
+
+    #[cfg(feature = "by_ref_proposal")]
+    #[cfg_attr(not(mls_build_async), maybe_async::must_be_sync)]
+    async fn proposal_message_with_wire_format(
+        &mut self,
+        proposal: Proposal,
+        authenticated_data: Vec<u8>,
+        wire_format: WireFormat,
+    ) -> Result<MlsMessage, MlsError> {
         let sender = Sender::Member(*self.private_tree.self_index);
 
         let auth_content = AuthenticatedContent::new_signed(
@@ -838,10 +852,7 @@ where
             sender,
             Content::Proposal(alloc::boxed::Box::new(proposal.clone())),
             &self.signer,
-            #[cfg(feature = "private_message")]
-            self.encryption_options()?.control_wire_format(sender),
-            #[cfg(not(feature = "private_message"))]
-            WireFormat::PublicMessage,
+            wire_format,
             authenticated_data,
         )
         .await?;
@@ -1144,6 +1155,14 @@ where
         }))
     }
 
+    /// Create a proposal message that removes this member from the group.
+    ///
+    /// The message is always a PublicMessage, whatever the
+    /// [`EncryptionOptions`](crate::mls_rules::EncryptionOptions), so that external joiners can
+    /// include the proposal in their Commit.
+    ///
+    /// `authenticated_data` will be sent unencrypted along with the contents
+    /// of the proposal message.
     #[cfg(all(
         feature = "by_ref_proposal",
         feature = "custom_proposal",
@@ -1158,7 +1177,15 @@ where
             return Err(MlsError::SelfRemoveAlreadyProposed);
         }
         let proposal = Proposal::SelfRemove(SelfRemoveProposal {});
-        self.proposal_message(proposal, authenticated_data).await
+
+        // SelfRemove proposals MUST be sent in an MLS PublicMessage so that external joiners can
+        // include them in their Commit (draft-ietf-mls-extensions-11, Section 6.3.1)
+        self.proposal_message_with_wire_format(
+            proposal,
+            authenticated_data,
+            WireFormat::PublicMessage,
+        )
+        .await
     }
 
     /// Create a proposal message that adds an external pre shared key to the group.
@@ -3901,15 +3928,18 @@ mod tests {
         assert_matches!(bob_group, Err(MlsError::WelcomeKeyPackageNotFound));
     }
 
-    #[cfg(feature = "last_resort_key_package_ext")]
+    #[cfg(feature = "last_resort_key_package")]
     #[maybe_async::test(not(mls_build_async), async(mls_build_async, crate::futures_test))]
     async fn test_last_resort_key_package() -> Result<(), MlsError> {
+        let mut key_package_extensions = ExtensionList::new();
+        LastResortKeyPackage::mark(&mut key_package_extensions)?;
+
         let mut alice_group = test_group(TEST_PROTOCOL_VERSION, TEST_CIPHER_SUITE).await;
         let (bob_client, bob_key_package) = test_client_with_key_pkg_custom(
             TEST_PROTOCOL_VERSION,
             TEST_CIPHER_SUITE,
             "bob",
-            vec![LastResortKeyPackageExt.into_extension().unwrap()].into(),
+            key_package_extensions,
             Default::default(),
             |_| {},
         )
@@ -3929,7 +3959,7 @@ mod tests {
             .join_group(None, &commit_output.welcome_messages[0], None)
             .await?;
         // This no longer deletes the key package
-        bob_group.write_to_storage(Default::default())?;
+        bob_group.write_to_storage(Default::default()).await?;
 
         // Carla adds Bob, reusing the same key package.
         let commit_output = carla_group
@@ -6196,6 +6226,31 @@ mod tests {
         alice.propose_self_remove(Vec::new()).await.unwrap();
         let again = alice.propose_self_remove(Vec::new()).await;
         assert_matches!(again, Err(MlsError::SelfRemoveAlreadyProposed));
+    }
+
+    // draft-ietf-mls-extensions-11, Section 6.3.1: SelfRemove proposals MUST be sent in an MLS
+    // PublicMessage, so that external joiners can include them in their Commit
+    #[cfg(all(
+        feature = "by_ref_proposal",
+        feature = "custom_proposal",
+        feature = "self_remove_proposal",
+        feature = "private_message"
+    ))]
+    #[maybe_async::test(not(mls_build_async), async(mls_build_async, crate::futures_test))]
+    async fn self_remove_is_sent_as_public_message_even_when_encrypting_control_messages() {
+        let mut alice = test_group_custom_config(TEST_PROTOCOL_VERSION, TEST_CIPHER_SUITE, |b| {
+            b.custom_proposal_type(ProposalType::SELF_REMOVE).mls_rules(
+                DefaultMlsRules::default()
+                    .with_encryption_options(EncryptionOptions::new(true, PaddingMode::None)),
+            )
+        })
+        .await;
+
+        let update = alice.propose_update(Vec::new()).await.unwrap();
+        assert_eq!(update.wire_format(), WireFormat::PrivateMessage);
+
+        let self_remove = alice.propose_self_remove(Vec::new()).await.unwrap();
+        assert_eq!(self_remove.wire_format(), WireFormat::PublicMessage);
     }
 
     #[cfg(all(

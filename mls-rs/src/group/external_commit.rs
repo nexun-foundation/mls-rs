@@ -7,9 +7,6 @@ use mls_rs_core::{
 };
 
 #[cfg(feature = "application_data")]
-use super::ComponentId;
-
-#[cfg(feature = "application_data")]
 use crate::group::proposal::{AppDataUpdateProposal, AppEphemeralProposal};
 use crate::{
     client_config::ClientConfig,
@@ -56,9 +53,9 @@ pub struct ExternalCommitBuilder<C: ClientConfig> {
     tree_data: Option<ExportedTree<'static>>,
     to_remove: Option<u32>,
     #[cfg(feature = "application_data")]
-    application_data_update: std::collections::HashSet<AppDataUpdateProposal>,
+    application_data_update: Vec<AppDataUpdateProposal>,
     #[cfg(feature = "application_data")]
-    app_ephemeral: std::collections::HashMap<ComponentId, AppEphemeralProposal>,
+    app_ephemeral: Vec<AppEphemeralProposal>,
     #[cfg(feature = "psk")]
     external_psks: Vec<ExternalPskId>,
     authenticated_data: Vec<u8>,
@@ -80,9 +77,9 @@ impl<C: ClientConfig> ExternalCommitBuilder<C> {
             leaf_node_extensions: Default::default(),
             config,
             #[cfg(feature = "application_data")]
-            application_data_update: std::collections::HashSet::new(),
+            application_data_update: Vec::new(),
             #[cfg(feature = "application_data")]
-            app_ephemeral: std::collections::HashMap::new(),
+            app_ephemeral: Vec::new(),
             #[cfg(feature = "psk")]
             external_psks: Vec::new(),
             #[cfg(feature = "custom_proposal")]
@@ -122,14 +119,15 @@ impl<C: ClientConfig> ExternalCommitBuilder<C> {
         }
     }
 
-    /// Add an AppEphemeral proposal
+    /// Add an AppEphemeral proposal. Several proposals for the same component are processed in the order they are added.
     #[cfg(feature = "application_data")]
     pub fn with_app_ephemeral(mut self, proposal: AppEphemeralProposal) -> Result<Self, MlsError> {
-        self.app_ephemeral.insert(proposal.component_id, proposal);
+        self.app_ephemeral.push(proposal);
         Ok(self)
     }
 
-    /// Add an application data update proposal
+    /// Add an application data update proposal. Several updates of the same component are applied in
+    /// the order they are added.
     #[cfg(feature = "application_data")]
     pub fn with_application_data_update(
         mut self,
@@ -155,13 +153,11 @@ impl<C: ClientConfig> ExternalCommitBuilder<C> {
                 {
                     return Err(MlsError::InvalidApplicationDataProposal);
                 }
-                if !self.application_data_update.insert(data) {
-                    return Err(MlsError::InvalidApplicationDataProposal);
-                }
+                self.application_data_update.push(data);
             }
             AppDataUpdateProposal {
                 op: AppDataUpdateOperation::Update(_),
-                component_id,
+                ..
             } => {
                 // there can be a single remove for a given component
                 if self
@@ -173,14 +169,11 @@ impl<C: ClientConfig> ExternalCommitBuilder<C> {
                     return Err(MlsError::InvalidApplicationDataProposal);
                 }
 
-                if self.application_data_update.iter().any(|adu| {
-                    adu.component_id == component_id && adu.op == AppDataUpdateOperation::Remove
-                }) {
+                // the same update cannot be added twice
+                if self.application_data_update.contains(&data) {
                     return Err(MlsError::InvalidApplicationDataProposal);
                 }
-                if !self.application_data_update.insert(data) {
-                    return Err(MlsError::InvalidApplicationDataProposal);
-                }
+                self.application_data_update.push(data);
             }
             AppDataUpdateProposal {
                 op: AppDataUpdateOperation::Invalid,
@@ -372,7 +365,7 @@ impl<C: ClientConfig> ExternalCommitBuilder<C> {
         }
 
         #[cfg(feature = "application_data")]
-        for (_, eph) in self.app_ephemeral {
+        for eph in self.app_ephemeral {
             proposals.push(Proposal::AppEphemeral(eph));
         }
 

@@ -1014,7 +1014,7 @@ async fn test_application_data_proposals(
         .with_path_required(false)
         .with_allow_external_commit(true);
     let encryption_options = EncryptionOptions::new(encrypt_controls, PaddingMode::StepFunction);
-    let rules = ApplicationDataRules(
+    let rules = ApplicationDataRules::new(
         DefaultMlsRules::new()
             .with_commit_options(commit_options)
             .with_encryption_options(encryption_options),
@@ -1084,6 +1084,408 @@ async fn test_group_application_data_proposals() {
     test_on_all_params(test_application_data_proposals).await;
 }
 
+#[cfg(all(feature = "application_data", feature = "private_message"))]
+#[cfg_attr(not(mls_build_async), maybe_async::must_be_sync)]
+async fn test_app_ephemeral_proposals(
+    _protocol_version: ProtocolVersion,
+    cipher_suite: CipherSuite,
+    participants: usize,
+    encrypt_controls: bool,
+) {
+    let commit_options = CommitOptions::new()
+        .with_ratchet_tree_extension(false)
+        .with_single_welcome_message(true)
+        .with_path_required(false);
+    let encryption_options = EncryptionOptions::new(encrypt_controls, PaddingMode::StepFunction);
+    let rules = ApplicationDataRules::new(
+        DefaultMlsRules::new()
+            .with_commit_options(commit_options)
+            .with_encryption_options(encryption_options),
+    );
+
+    let mut groups = get_test_group_with_rules(
+        cipher_suite,
+        participants,
+        rules,
+        #[cfg(feature = "by_ref_proposal")]
+        None,
+    )
+    .await;
+
+    let committer = (0..groups.len()).sample(&mut rand::rng(), 1)[0];
+
+    // several AppEphemeral proposals for the same component must all be kept, in Commit order
+    let commit = groups[committer]
+        .commit_builder()
+        .app_ephemeral(10, b"first".to_vec())
+        .unwrap()
+        .app_ephemeral(12, b"other".to_vec())
+        .unwrap()
+        .app_ephemeral(10, b"second".to_vec())
+        .unwrap()
+        .build()
+        .await
+        .unwrap()
+        .commit_message;
+
+    let expected = std::collections::BTreeMap::from([
+        (10, vec![b"first".to_vec(), b"second".to_vec()]),
+        (12, vec![b"other".to_vec()]),
+    ]);
+
+    let committer_index = groups[committer].current_member_index();
+
+    for group in &mut groups {
+        let description = if group.current_member_index() != committer_index {
+            match group
+                .process_incoming_message(commit.clone())
+                .await
+                .unwrap()
+            {
+                ReceivedMessage::Commit(description) => description,
+                _ => unreachable!(),
+            }
+        } else {
+            group.apply_pending_commit().await.unwrap()
+        };
+
+        assert_eq!(description.application_data, expected);
+    }
+}
+
+#[cfg(all(feature = "application_data", feature = "private_message"))]
+#[maybe_async::test(not(mls_build_async), async(mls_build_async, futures_test))]
+async fn test_group_app_ephemeral_proposals() {
+    test_on_all_params(test_app_ephemeral_proposals).await;
+}
+
+#[cfg(all(feature = "application_data", feature = "private_message"))]
+#[cfg_attr(not(mls_build_async), maybe_async::must_be_sync)]
+async fn test_external_commit_application_data_update_is_validated(
+    _protocol_version: ProtocolVersion,
+    cipher_suite: CipherSuite,
+    participants: usize,
+    encrypt_controls: bool,
+) {
+    use mls_rs::group::proposal::AppDataUpdateProposal;
+
+    let commit_options = CommitOptions::new()
+        .with_ratchet_tree_extension(false)
+        .with_single_welcome_message(true)
+        .with_allow_external_commit(true);
+    let encryption_options = EncryptionOptions::new(encrypt_controls, PaddingMode::StepFunction);
+    let rules = ApplicationDataRules::new(
+        DefaultMlsRules::new()
+            .with_commit_options(commit_options)
+            .with_encryption_options(encryption_options),
+    );
+
+    let mut groups = get_test_group_with_rules(
+        cipher_suite,
+        participants,
+        rules.clone(),
+        #[cfg(feature = "by_ref_proposal")]
+        None,
+    )
+    .await;
+
+    // the joiner accepts component 99, which no member supports
+    let joiner = setup_mls_client(
+        participants,
+        cipher_suite,
+        rules.with_supported_components(&[10, 12, 99]),
+    )
+    .await;
+
+    let group_info = groups[0]
+        .group_info_message_allowing_ext_commit(true)
+        .await
+        .unwrap();
+
+    let (_, commit) = joiner
+        .external_commit_builder()
+        .unwrap()
+        .with_application_data_update(AppDataUpdateProposal {
+            component_id: 99,
+            op: AppDataUpdateOperation::Update(b"unknown".to_vec()),
+        })
+        .unwrap()
+        .build(group_info)
+        .await
+        .unwrap();
+
+    for group in &mut groups {
+        let res = group.process_incoming_message(commit.clone()).await;
+        assert_matches!(res, Err(MlsError::InvalidApplicationDataUpdateProposal));
+    }
+}
+
+#[cfg(all(feature = "application_data", feature = "private_message"))]
+#[maybe_async::test(not(mls_build_async), async(mls_build_async, futures_test))]
+async fn test_group_external_commit_application_data_update_is_validated() {
+    test_on_all_params(test_external_commit_application_data_update_is_validated).await;
+}
+
+#[cfg(all(feature = "application_data", feature = "private_message"))]
+#[cfg_attr(not(mls_build_async), maybe_async::must_be_sync)]
+async fn test_app_data_proposals_require_support_by_every_member(
+    _protocol_version: ProtocolVersion,
+    cipher_suite: CipherSuite,
+    participants: usize,
+    encrypt_controls: bool,
+) {
+    use mls_rs::group::proposal::ProposalType;
+
+    let commit_options = CommitOptions::new()
+        .with_ratchet_tree_extension(false)
+        .with_single_welcome_message(true)
+        .with_path_required(false);
+    let encryption_options = EncryptionOptions::new(encrypt_controls, PaddingMode::StepFunction);
+    let rules = ApplicationDataRules::new(
+        DefaultMlsRules::new()
+            .with_commit_options(commit_options)
+            .with_encryption_options(encryption_options),
+    );
+
+    let mut groups = get_test_group_with_rules(
+        cipher_suite,
+        participants,
+        rules.clone(),
+        #[cfg(feature = "by_ref_proposal")]
+        None,
+    )
+    .await;
+
+    // this member supports AppEphemeral but not AppDataUpdate
+    let partial = setup_mls_client_with_proposal_types(
+        participants,
+        cipher_suite,
+        rules,
+        &[ProposalType::APP_EPHEMERAL],
+    )
+    .await;
+
+    let kp = partial
+        .generate_key_package_message(Default::default(), Default::default(), None)
+        .await
+        .unwrap();
+
+    groups[0]
+        .commit_builder()
+        .add_member(kp)
+        .unwrap()
+        .build()
+        .await
+        .unwrap();
+    groups[0].apply_pending_commit().await.unwrap();
+
+    let res = groups[0]
+        .commit_builder()
+        .application_data_update(10, AppDataUpdateOperation::Update(b"hello".to_vec()))
+        .unwrap()
+        .build()
+        .await
+        .map(|_| ());
+
+    assert_matches!(
+        res,
+        Err(MlsError::UnsupportedCustomProposal(
+            ProposalType::APP_DATA_UPDATE
+        ))
+    );
+
+    // every member supports AppEphemeral
+    groups[0]
+        .commit_builder()
+        .app_ephemeral(10, b"hello".to_vec())
+        .unwrap()
+        .build()
+        .await
+        .unwrap();
+}
+
+#[cfg(all(feature = "application_data", feature = "private_message"))]
+#[maybe_async::test(not(mls_build_async), async(mls_build_async, futures_test))]
+async fn test_group_app_data_proposals_require_support_by_every_member() {
+    test_on_all_params(test_app_data_proposals_require_support_by_every_member).await;
+}
+
+#[cfg(all(feature = "application_data", feature = "private_message"))]
+#[cfg_attr(not(mls_build_async), maybe_async::must_be_sync)]
+async fn test_external_commit_keeps_application_data_update_order(
+    _protocol_version: ProtocolVersion,
+    cipher_suite: CipherSuite,
+    participants: usize,
+    encrypt_controls: bool,
+) {
+    use mls_rs::group::proposal::AppDataUpdateProposal;
+    use std::collections::BTreeMap;
+
+    let commit_options = CommitOptions::new()
+        .with_ratchet_tree_extension(false)
+        .with_single_welcome_message(true)
+        .with_allow_external_commit(true);
+    let encryption_options = EncryptionOptions::new(encrypt_controls, PaddingMode::StepFunction);
+    let rules = ApplicationDataRules::new(
+        DefaultMlsRules::new()
+            .with_commit_options(commit_options)
+            .with_encryption_options(encryption_options),
+    );
+
+    let mut groups = get_test_group_with_rules(
+        cipher_suite,
+        participants,
+        rules.clone(),
+        #[cfg(feature = "by_ref_proposal")]
+        None,
+    )
+    .await;
+
+    let joiner = setup_mls_client(participants, cipher_suite, rules).await;
+
+    let group_info = groups[0]
+        .group_info_message_allowing_ext_commit(true)
+        .await
+        .unwrap();
+
+    // several updates of the same component must be applied in the order they were added
+    let updates = [b"1", b"2", b"3", b"4", b"5"];
+
+    let mut builder = joiner.external_commit_builder().unwrap();
+
+    for update in updates {
+        builder = builder
+            .with_application_data_update(AppDataUpdateProposal {
+                component_id: 10,
+                op: AppDataUpdateOperation::Update(update.to_vec()),
+            })
+            .unwrap();
+    }
+
+    let (new_group, commit) = builder.build(group_info).await.unwrap();
+
+    for group in &mut groups {
+        group
+            .process_incoming_message(commit.clone())
+            .await
+            .unwrap();
+    }
+
+    // `ApplicationDataRules::update_components` appends a 0 then the update to the current data
+    let mut expected = vec![10];
+    for update in updates {
+        expected.push(0);
+        expected.extend(update);
+    }
+
+    let expected = ApplicationDataDictionary {
+        component_data: BTreeMap::from([(10, expected)]),
+    };
+
+    assert_eq!(check_application_data(&groups), expected);
+    assert_eq!(
+        application_data_from_extensions(&new_group.context().extensions).unwrap(),
+        Some(expected)
+    );
+}
+
+#[cfg(all(feature = "application_data", feature = "private_message"))]
+#[maybe_async::test(not(mls_build_async), async(mls_build_async, futures_test))]
+async fn test_group_external_commit_keeps_application_data_update_order() {
+    test_on_all_params(test_external_commit_keeps_application_data_update_order).await;
+}
+
+#[cfg(all(feature = "application_data", feature = "private_message"))]
+#[cfg_attr(not(mls_build_async), maybe_async::must_be_sync)]
+async fn test_group_context_extensions_cannot_change_app_data_dictionary(
+    _protocol_version: ProtocolVersion,
+    cipher_suite: CipherSuite,
+    participants: usize,
+    encrypt_controls: bool,
+) {
+    use mls_rs::Extension;
+
+    let commit_options = CommitOptions::new()
+        .with_ratchet_tree_extension(false)
+        .with_single_welcome_message(true)
+        .with_path_required(false);
+    let encryption_options = EncryptionOptions::new(encrypt_controls, PaddingMode::StepFunction);
+    let rules = ApplicationDataRules::new(
+        DefaultMlsRules::new()
+            .with_commit_options(commit_options)
+            .with_encryption_options(encryption_options),
+    );
+
+    let mut groups = get_test_group_with_rules(
+        cipher_suite,
+        participants,
+        rules,
+        #[cfg(feature = "by_ref_proposal")]
+        None,
+    )
+    .await;
+
+    let commit = groups[0]
+        .commit_builder()
+        .application_data_update(10, AppDataUpdateOperation::Update(b"hello".to_vec()))
+        .unwrap()
+        .build()
+        .await
+        .unwrap();
+    all_process_message(&mut groups, &commit.commit_message, 0, true).await;
+
+    let current = groups[0].context().extensions.clone();
+    assert!(current.has_extension(APPLICATION_DATA));
+
+    // carrying the app_data_dictionary extension unchanged is valid
+    groups[0]
+        .commit_builder()
+        .set_group_context_ext(current.clone())
+        .unwrap()
+        .build()
+        .await
+        .unwrap();
+    groups[0].clear_pending_commit();
+
+    // changing it is not
+    let mut changed = current.clone();
+    changed.set(Extension::new(APPLICATION_DATA, vec![0x00]));
+
+    let res = groups[0]
+        .commit_builder()
+        .set_group_context_ext(changed)
+        .unwrap()
+        .build()
+        .await
+        .map(|_| ());
+    assert_matches!(
+        res,
+        Err(MlsError::AppDataDictionaryChangedByGroupContextExtensions)
+    );
+
+    // nor is omitting it
+    let mut removed = current;
+    removed.remove(APPLICATION_DATA);
+
+    let res = groups[0]
+        .commit_builder()
+        .set_group_context_ext(removed)
+        .unwrap()
+        .build()
+        .await
+        .map(|_| ());
+    assert_matches!(
+        res,
+        Err(MlsError::AppDataDictionaryChangedByGroupContextExtensions)
+    );
+}
+
+#[cfg(all(feature = "application_data", feature = "private_message"))]
+#[maybe_async::test(not(mls_build_async), async(mls_build_async, futures_test))]
+async fn test_group_group_context_extensions_cannot_change_app_data_dictionary() {
+    test_on_all_params(test_group_context_extensions_cannot_change_app_data_dictionary).await;
+}
+
 #[cfg(feature = "application_data")]
 #[cfg_attr(not(mls_build_async), maybe_async::must_be_sync)]
 async fn test_application_data_update_proposals(
@@ -1092,7 +1494,8 @@ async fn test_application_data_update_proposals(
     participants: usize,
     encrypt_controls: bool,
 ) {
-    use mls_rs::group::{proposal::AppDataUpdateOperation, ComponentData};
+    use mls_rs::group::proposal::AppDataUpdateOperation;
+    use std::collections::BTreeMap;
 
     let commit_options = CommitOptions::new()
         .with_ratchet_tree_extension(false)
@@ -1100,7 +1503,7 @@ async fn test_application_data_update_proposals(
         .with_path_required(false)
         .with_allow_external_commit(true);
     let encryption_options = EncryptionOptions::new(encrypt_controls, PaddingMode::StepFunction);
-    let rules = ApplicationDataRules(
+    let rules = ApplicationDataRules::new(
         DefaultMlsRules::new()
             .with_commit_options(commit_options)
             .with_encryption_options(encryption_options),
@@ -1136,16 +1539,10 @@ async fn test_application_data_update_proposals(
     assert_eq!(
         app_data,
         ApplicationDataDictionary {
-            component_data: vec![
-                ComponentData {
-                    component_id: 10,
-                    data: b"\x0A\x00hello".to_vec()
-                },
-                ComponentData {
-                    component_id: 12,
-                    data: b"\x0C\x00hi".to_vec()
-                }
-            ]
+            component_data: BTreeMap::from([
+                (10, b"\x0A\x00hello".to_vec()),
+                (12, b"\x0C\x00hi".to_vec()),
+            ])
         }
     );
 
@@ -1169,10 +1566,7 @@ async fn test_application_data_update_proposals(
     assert_eq!(
         app_data,
         ApplicationDataDictionary {
-            component_data: vec![ComponentData {
-                component_id: 10,
-                data: b"\x0A\x00hello\x00world".to_vec()
-            }]
+            component_data: BTreeMap::from([(10, b"\x0A\x00hello\x00world".to_vec())])
         }
     );
 }
@@ -1199,7 +1593,7 @@ async fn test_application_data_update_invalid_proposals(
         .with_path_required(false)
         .with_allow_external_commit(true);
     let encryption_options = EncryptionOptions::new(encrypt_controls, PaddingMode::StepFunction);
-    let rules = ApplicationDataRules(
+    let rules = ApplicationDataRules::new(
         DefaultMlsRules::new()
             .with_commit_options(commit_options)
             .with_encryption_options(encryption_options),
@@ -1274,7 +1668,8 @@ async fn test_application_data_update_external_proposals(
     participants: usize,
     encrypt_controls: bool,
 ) {
-    use mls_rs::group::{proposal::AppDataUpdateOperation, ComponentData};
+    use mls_rs::group::proposal::AppDataUpdateOperation;
+    use std::collections::BTreeMap;
 
     let commit_options = CommitOptions::new()
         .with_ratchet_tree_extension(false)
@@ -1282,7 +1677,7 @@ async fn test_application_data_update_external_proposals(
         .with_path_required(false)
         .with_allow_external_commit(true);
     let encryption_options = EncryptionOptions::new(encrypt_controls, PaddingMode::StepFunction);
-    let rules = ApplicationDataRules(
+    let rules = ApplicationDataRules::new(
         DefaultMlsRules::new()
             .with_commit_options(commit_options)
             .with_encryption_options(encryption_options),
@@ -1348,10 +1743,7 @@ async fn test_application_data_update_external_proposals(
     assert_eq!(
         app_data,
         ApplicationDataDictionary {
-            component_data: vec![ComponentData {
-                component_id: 10,
-                data: b"\x0A\x00hello".to_vec()
-            }]
+            component_data: BTreeMap::from([(10, b"\x0A\x00hello".to_vec())])
         }
     );
 
@@ -1443,7 +1835,18 @@ fn application_data_from_extensions(
 
 #[cfg(feature = "application_data")]
 #[derive(Clone)]
-struct ApplicationDataRules(DefaultMlsRules);
+struct ApplicationDataRules(DefaultMlsRules, &'static [ComponentId]);
+
+#[cfg(feature = "application_data")]
+impl ApplicationDataRules {
+    fn new(rules: DefaultMlsRules) -> Self {
+        Self(rules, &[10, 12])
+    }
+
+    fn with_supported_components(self, components: &'static [ComponentId]) -> Self {
+        Self(self.0, components)
+    }
+}
 
 #[cfg(feature = "application_data")]
 #[cfg_attr(not(mls_build_async), maybe_async::must_be_sync)]
@@ -1494,7 +1897,7 @@ impl MlsRules for ApplicationDataRules {
 
     #[cfg(feature = "application_data")]
     fn supported_components(&self) -> &[ComponentId] {
-        &[10, 12]
+        self.1
     }
 
     #[cfg(feature = "application_data")]
@@ -1511,11 +1914,6 @@ impl MlsRules for ApplicationDataRules {
         v.push(0);
         v.extend(update);
         Ok(v)
-    }
-
-    #[cfg(feature = "application_data")]
-    fn validate_component_data(&self, _component_id: ComponentId, _component_data: &[u8]) -> bool {
-        true
     }
 }
 
@@ -1592,6 +1990,28 @@ pub(crate) async fn setup_mls_client<Rules: MlsRules + Clone>(
     cipher_suite: CipherSuite,
     rules: Rules,
 ) -> Client<impl MlsConfig> {
+    setup_mls_client_with_proposal_types(
+        id,
+        cipher_suite,
+        rules,
+        #[cfg(feature = "application_data")]
+        &[
+            mls_rs::group::proposal::ProposalType::APP_DATA_UPDATE,
+            mls_rs::group::proposal::ProposalType::APP_EPHEMERAL,
+        ],
+        #[cfg(not(feature = "application_data"))]
+        &[],
+    )
+    .await
+}
+
+#[cfg_attr(not(mls_build_async), maybe_async::must_be_sync)]
+async fn setup_mls_client_with_proposal_types<Rules: MlsRules + Clone>(
+    id: usize,
+    cipher_suite: CipherSuite,
+    rules: Rules,
+    proposal_types: &[mls_rs::group::proposal::ProposalType],
+) -> Client<impl MlsConfig> {
     let credential =
         BasicCredential::new(format!("client-{id}").as_bytes().to_vec()).into_credential();
     let crypto = TestCryptoProvider::new();
@@ -1613,5 +2033,7 @@ pub(crate) async fn setup_mls_client<Rules: MlsRules + Clone>(
         client = client.extension_type(APPLICATION_DATA);
     }
 
-    client.build()
+    client
+        .custom_proposal_types(proposal_types.iter().copied())
+        .build()
 }

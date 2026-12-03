@@ -38,7 +38,7 @@ use crate::group::SelfRemoveProposal;
 
 #[cfg(feature = "application_data")]
 use crate::group::application_data::{
-    application_data_from_extensions, ApplicationDataDictionary, ComponentData, APPLICATION_DATA,
+    application_data_from_extensions, ApplicationDataDictionary, APPLICATION_DATA,
 };
 
 use alloc::vec::Vec;
@@ -52,16 +52,13 @@ use mls_rs_core::{
     psk::PreSharedKeyStorage,
 };
 
-#[cfg(any(
-    feature = "custom_proposal",
-    not(any(mls_build_async, feature = "rayon"))
-))]
-use itertools::Itertools;
-
 use crate::group::ExternalInit;
 
 #[cfg(feature = "psk")]
 use crate::group::proposal::PreSharedKeyProposal;
+
+#[cfg(not(any(mls_build_async, feature = "rayon")))]
+use itertools::Itertools;
 
 #[cfg(all(not(mls_build_async), feature = "rayon"))]
 use {crate::iter::ParallelIteratorExt, rayon::prelude::*};
@@ -114,6 +111,13 @@ where
         .await?;
 
         let proposals = filter_out_extra_group_context_extensions(strategy, proposals)?;
+
+        #[cfg(feature = "application_data")]
+        let proposals = filter_out_group_context_extensions_changing_app_data(
+            strategy,
+            proposals,
+            self.original_context.extensions(),
+        )?;
 
         let proposals =
             filter_out_invalid_reinit(strategy, proposals, self.original_context.protocol_version)?;
@@ -338,49 +342,28 @@ where
         for proposal in applied_proposals.app_data_update_proposals() {
             match &proposal.proposal.op {
                 crate::group::proposal::AppDataUpdateOperation::Remove => {
-                    application_data.component_data.retain(|component| {
-                        component.component_id != proposal.proposal.component_id
-                    });
+                    application_data
+                        .component_data
+                        .remove(&proposal.proposal.component_id);
                 }
                 crate::group::proposal::AppDataUpdateOperation::Update(update) => {
-                    let component_data = application_data
-                        .component_data
-                        .iter_mut()
-                        .find(|component| component.component_id == proposal.proposal.component_id)
-                        .map(|component| &mut component.data);
                     let updated = self
                         .user_rules
                         .update_components(
                             proposal.proposal.component_id,
-                            component_data.as_ref().map(|v| v.as_slice()),
+                            application_data
+                                .component_data
+                                .get(&proposal.proposal.component_id)
+                                .map(Vec::as_slice),
                             update,
                             &self.original_tree.roster(),
                         )
                         .await
                         .map_err(|e| MlsError::MlsRulesError(e.into_any_error()))?;
 
-                    match component_data {
-                        Some(data) => *data = updated,
-                        None => {
-                            let new_component = ComponentData {
-                                component_id: proposal.proposal.component_id,
-                                data: updated,
-                            };
-
-                            // ensure components are sorted by component id
-                            match application_data
-                                .component_data
-                                .iter()
-                                .position(|component| {
-                                    component.component_id > proposal.proposal.component_id
-                                }) {
-                                Some(index) => {
-                                    application_data.component_data.insert(index, new_component)
-                                }
-                                None => application_data.component_data.push(new_component),
-                            }
-                        }
-                    }
+                    application_data
+                        .component_data
+                        .insert(proposal.proposal.component_id, updated);
                 }
                 // already filtered out
                 crate::group::proposal::AppDataUpdateOperation::Invalid => {}
@@ -591,6 +574,30 @@ fn filter_out_extra_group_context_extensions(
     Ok(proposals)
 }
 
+/// A GroupContextExtensions proposal must carry the app_data_dictionary extension of the current
+/// epoch unchanged, or omit it if the current epoch has none. Only AppDataUpdate proposals can change
+/// it (draft-ietf-mls-extensions-11, Section 4.7).
+#[cfg(feature = "application_data")]
+fn filter_out_group_context_extensions_changing_app_data(
+    strategy: FilterStrategy,
+    mut proposals: ProposalBundle,
+    current_extensions: &ExtensionList,
+) -> Result<ProposalBundle, MlsError> {
+    let current = current_extensions.get(APPLICATION_DATA);
+
+    proposals.retain_by_type::<ExtensionList, _, _>(|p| {
+        apply_strategy(
+            strategy,
+            p.is_by_reference(),
+            (p.proposal.get(APPLICATION_DATA) == current)
+                .then_some(())
+                .ok_or(MlsError::AppDataDictionaryChangedByGroupContextExtensions),
+        )
+    })?;
+
+    Ok(proposals)
+}
+
 fn filter_out_invalid_reinit(
     strategy: FilterStrategy,
     mut proposals: ProposalBundle,
@@ -653,7 +660,7 @@ fn filter_out_external_init(
 }
 
 #[cfg(feature = "application_data")]
-fn filter_out_invalid_application_data_updates<Rules>(
+pub(super) fn filter_out_invalid_application_data_updates<Rules>(
     strategy: FilterStrategy,
     mut proposals: ProposalBundle,
     application_data: &ApplicationDataDictionary,
@@ -691,8 +698,7 @@ where
                 // the remove operation must refer to existing state
                 && application_data
                     .component_data
-                    .iter()
-                    .any(|component| component.component_id == proposal.component_id)
+                    .contains_key(&proposal.component_id)
                 // there cannot be multiple remove operations for the same component
                 && !removed.contains(&p.proposal.component_id)
                 // there cannot be update and remove operations for the same component
@@ -733,14 +739,16 @@ pub(crate) fn proposer_can_propose(
             matches!(proposal_type, ProposalType::ADD)
         }
         (_, ProposalSource::Local) => true,
-        (Sender::Member(_), ProposalSource::ByValue) => matches!(
-            proposal_type,
-            ProposalType::ADD
-                | ProposalType::REMOVE
-                | ProposalType::PSK
-                | ProposalType::RE_INIT
-                | ProposalType::GROUP_CONTEXT_EXTENSIONS
-        ),
+        (Sender::Member(_), ProposalSource::ByValue) => {
+            matches!(
+                proposal_type,
+                ProposalType::ADD
+                    | ProposalType::REMOVE
+                    | ProposalType::PSK
+                    | ProposalType::RE_INIT
+                    | ProposalType::GROUP_CONTEXT_EXTENSIONS
+            ) || is_app_data_proposal(proposal_type)
+        }
         (Sender::Member(_), ProposalSource::ByReference(_)) => {
             let can_propose = matches!(
                 proposal_type,
@@ -750,7 +758,7 @@ pub(crate) fn proposer_can_propose(
                     | ProposalType::PSK
                     | ProposalType::RE_INIT
                     | ProposalType::GROUP_CONTEXT_EXTENSIONS
-            );
+            ) || is_app_data_proposal(proposal_type);
             #[cfg(all(
                 feature = "by_ref_proposal",
                 feature = "custom_proposal",
@@ -761,29 +769,23 @@ pub(crate) fn proposer_can_propose(
         }
         #[cfg(feature = "by_ref_proposal")]
         (Sender::External(_), ProposalSource::ByValue) => false,
-        #[cfg(all(feature = "by_ref_proposal", feature = "application_data"))]
-        (Sender::External(_), _) => matches!(
-            proposal_type,
-            ProposalType::ADD
-                | ProposalType::REMOVE
-                | ProposalType::RE_INIT
-                | ProposalType::PSK
-                | ProposalType::GROUP_CONTEXT_EXTENSIONS
-                | ProposalType::APP_DATA_UPDATE
-        ),
-        #[cfg(all(feature = "by_ref_proposal", not(feature = "application_data")))]
-        (Sender::External(_), _) => matches!(
-            proposal_type,
-            ProposalType::ADD
-                | ProposalType::REMOVE
-                | ProposalType::RE_INIT
-                | ProposalType::PSK
-                | ProposalType::GROUP_CONTEXT_EXTENSIONS
-        ),
-        (Sender::NewMemberCommit, ProposalSource::ByValue) => matches!(
-            proposal_type,
-            ProposalType::REMOVE | ProposalType::PSK | ProposalType::EXTERNAL_INIT
-        ),
+        #[cfg(feature = "by_ref_proposal")]
+        (Sender::External(_), _) => {
+            matches!(
+                proposal_type,
+                ProposalType::ADD
+                    | ProposalType::REMOVE
+                    | ProposalType::RE_INIT
+                    | ProposalType::PSK
+                    | ProposalType::GROUP_CONTEXT_EXTENSIONS
+            ) || is_app_data_proposal(proposal_type)
+        }
+        (Sender::NewMemberCommit, ProposalSource::ByValue) => {
+            matches!(
+                proposal_type,
+                ProposalType::REMOVE | ProposalType::PSK | ProposalType::EXTERNAL_INIT
+            ) || is_app_data_proposal(proposal_type)
+        }
         (Sender::NewMemberCommit, ProposalSource::ByReference(_)) => false,
         (Sender::NewMemberProposal, ProposalSource::ByValue) => false,
         (Sender::NewMemberProposal, ProposalSource::ByReference(_)) => {
@@ -794,6 +796,22 @@ pub(crate) fn proposer_can_propose(
     can_propose
         .then_some(())
         .ok_or(MlsError::InvalidProposalTypeForSender)
+}
+
+/// AppDataUpdate and AppEphemeral proposals can be sent by members and external senders, and
+/// included in external Commits (draft-ietf-mls-extensions-11, Sections 4.7 and 4.8).
+fn is_app_data_proposal(proposal_type: ProposalType) -> bool {
+    #[cfg(feature = "application_data")]
+    let is_app_data = matches!(
+        proposal_type,
+        ProposalType::APP_DATA_UPDATE | ProposalType::APP_EPHEMERAL
+    );
+    #[cfg(not(feature = "application_data"))]
+    let is_app_data = {
+        let _ = proposal_type;
+        false
+    };
+    is_app_data
 }
 
 pub(crate) fn filter_out_invalid_proposers(
@@ -879,6 +897,26 @@ pub(crate) fn filter_out_invalid_proposers(
         }
     }
 
+    #[cfg(feature = "application_data")]
+    for i in (0..proposals.app_data_update_proposals().len()).rev() {
+        let p = &proposals.app_data_update_proposals()[i];
+        let res = proposer_can_propose(p.sender, ProposalType::APP_DATA_UPDATE, &p.source);
+
+        if !apply_strategy(strategy, p.is_by_reference(), res)? {
+            proposals.remove::<crate::group::AppDataUpdateProposal>(i);
+        }
+    }
+
+    #[cfg(feature = "application_data")]
+    for i in (0..proposals.app_ephemeral_proposals().len()).rev() {
+        let p = &proposals.app_ephemeral_proposals()[i];
+        let res = proposer_can_propose(p.sender, ProposalType::APP_EPHEMERAL, &p.source);
+
+        if !apply_strategy(strategy, p.is_by_reference(), res)? {
+            proposals.remove::<crate::group::AppEphemeralProposal>(i);
+        }
+    }
+
     Ok(proposals)
 }
 
@@ -889,29 +927,39 @@ fn leaf_index_of_update_sender(p: &ProposalInfo<UpdateProposal>) -> Result<LeafI
     }
 }
 
-#[cfg(feature = "custom_proposal")]
+/// Proposals of a type outside of RFC 9420 (custom, AppDataUpdate and AppEphemeral) are only
+/// valid if every member lists their type in its capabilities (Section 11.1 of RFC 9420)
+#[cfg(any(feature = "custom_proposal", feature = "application_data"))]
 pub(super) fn filter_out_unsupported_custom_proposals(
     proposals: &mut ProposalBundle,
     tree: &TreeKemPublic,
     strategy: FilterStrategy,
 ) -> Result<(), MlsError> {
-    let supported_types = proposals
-        .custom_proposal_types()
-        .filter(|t| tree.can_support_proposal(*t))
-        .collect_vec();
-
-    proposals.retain_custom(|p| {
-        let proposal_type = p.proposal.proposal_type();
-
+    let is_supported = |is_by_ref: bool, proposal_type: ProposalType| {
         apply_strategy(
             strategy,
-            p.is_by_reference(),
-            supported_types
-                .contains(&proposal_type)
+            is_by_ref,
+            tree.can_support_proposal(proposal_type)
                 .then_some(())
                 .ok_or(MlsError::UnsupportedCustomProposal(proposal_type)),
         )
-    })
+    };
+
+    #[cfg(feature = "custom_proposal")]
+    proposals.retain_custom(|p| is_supported(p.is_by_reference(), p.proposal.proposal_type()))?;
+
+    #[cfg(feature = "application_data")]
+    {
+        proposals.retain_by_type::<crate::group::AppDataUpdateProposal, _, _>(|p| {
+            is_supported(p.is_by_reference(), ProposalType::APP_DATA_UPDATE)
+        })?;
+
+        proposals.retain_by_type::<crate::group::AppEphemeralProposal, _, _>(|p| {
+            is_supported(p.is_by_reference(), ProposalType::APP_EPHEMERAL)
+        })?;
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]
@@ -961,6 +1009,12 @@ mod tests {
         let types = {
             let mut t = types;
             t.push(ProposalType::SELF_REMOVE);
+            t
+        };
+        #[cfg(feature = "application_data")]
+        let types = {
+            let mut t = types;
+            t.extend([ProposalType::APP_DATA_UPDATE, ProposalType::APP_EPHEMERAL]);
             t
         };
         types
@@ -1024,6 +1078,10 @@ mod tests {
             ProposalType::PSK,
             ProposalType::RE_INIT,
             ProposalType::GROUP_CONTEXT_EXTENSIONS,
+            #[cfg(feature = "application_data")]
+            ProposalType::APP_DATA_UPDATE,
+            #[cfg(feature = "application_data")]
+            ProposalType::APP_EPHEMERAL,
         ];
         assert_allowed(Sender::Member(0), &ProposalSource::ByValue, &allowed);
     }
@@ -1044,6 +1102,10 @@ mod tests {
                 feature = "self_remove_proposal"
             ))]
             ProposalType::SELF_REMOVE,
+            #[cfg(feature = "application_data")]
+            ProposalType::APP_DATA_UPDATE,
+            #[cfg(feature = "application_data")]
+            ProposalType::APP_EPHEMERAL,
         ];
 
         assert_allowed(Sender::Member(0), &by_ref_source(), &allowed);
@@ -1064,6 +1126,10 @@ mod tests {
             ProposalType::RE_INIT,
             ProposalType::PSK,
             ProposalType::GROUP_CONTEXT_EXTENSIONS,
+            #[cfg(feature = "application_data")]
+            ProposalType::APP_DATA_UPDATE,
+            #[cfg(feature = "application_data")]
+            ProposalType::APP_EPHEMERAL,
         ];
         assert_allowed(Sender::External(0), &by_ref_source(), &allowed);
     }
@@ -1074,6 +1140,10 @@ mod tests {
             ProposalType::REMOVE,
             ProposalType::PSK,
             ProposalType::EXTERNAL_INIT,
+            #[cfg(feature = "application_data")]
+            ProposalType::APP_DATA_UPDATE,
+            #[cfg(feature = "application_data")]
+            ProposalType::APP_EPHEMERAL,
         ];
         assert_allowed(Sender::NewMemberCommit, &ProposalSource::ByValue, &allowed);
     }

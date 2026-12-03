@@ -335,6 +335,12 @@ pub enum MlsError {
     UnsupportedGroupExtension(ExtensionType),
     #[cfg_attr(feature = "std", error("Unsupported custom proposal type {0:?}"))]
     UnsupportedCustomProposal(ProposalType),
+    #[cfg(feature = "application_data")]
+    #[cfg_attr(
+        feature = "std",
+        error("A GroupContextExtensions proposal cannot change the app_data_dictionary extension")
+    )]
+    AppDataDictionaryChangedByGroupContextExtensions,
     #[cfg_attr(feature = "std", error("by-ref proposal not found"))]
     ProposalNotFound,
     #[cfg_attr(
