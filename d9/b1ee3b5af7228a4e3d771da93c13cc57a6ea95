@@ -1,0 +1,33 @@
+mls-rs-crypto-rustcrypto/src/x509/validator.rs
+  h_08516f15d1b646 57,106,130,143,165,168-173,175,180,204,1063-1064
+mls-rs-crypto-rustcrypto/Cargo.toml
+  h_08516f15d1b646 56-57
+mls-rs-identity-x509/src/lib.rs
+  h_08516f15d1b646 68
+mls-rs-crypto-rustcrypto/src/x509/reader.rs
+  h_08516f15d1b646 36-37,46-50,58-61,76-77
+mls-rs-crypto-rustcrypto/src/x509/util.rs
+  h_08516f15d1b646 29,201,240-241,244-245,247
+  h_08516f15d1b646 130-134,147-151
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "d9b1ee3b5af7228a4e3d771da93c13cc57a6ea95",
+  "prompts": {},
+  "humans": {
+    "h_08516f15d1b646": {
+      "author": "jean-sol-patre <jeansolpatre@pm.me>"
+    }
+  },
+  "commit_stats": {
+    "human_additions": 49,
+    "unknown_additions": 0,
+    "ai_additions": 0,
+    "ai_accepted": 0,
+    "git_diff_deleted_lines": 51,
+    "git_diff_added_lines": 49,
+    "tool_model_breakdown": {}
+  },
+  "proton_build": "1.7.6-proton.8"
+}
